@@ -1,0 +1,15 @@
+/* Orca's theme variables, which the plugin's panel reads, for the desktop app in light and dark. */
+:root {
+  --orca-background: #ffffff; --orca-foreground: #0a0a0a; --orca-card: #ffffff; --orca-muted: #f5f5f5;
+  --orca-muted-foreground: #696969; --orca-border: #e5e5e5; --orca-primary: #171717; --orca-primary-foreground: #fafafa;
+  --orca-destructive: #e40014; --orca-popover: #ffffff; --orca-popover-foreground: #0a0a0a; --orca-input: #e5e5e5;
+  --orca-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --orca-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.dark {
+  --orca-background: #18181b; --orca-foreground: #f4f4f5; --orca-card: #18181b; --orca-muted: #27272a;
+  --orca-muted-foreground: #a1a1aa; --orca-border: #2e2e33; --orca-primary: #f4f4f5; --orca-primary-foreground: #18181b;
+  --orca-destructive: #f87171; --orca-popover: #1f1f23; --orca-popover-foreground: #f4f4f5; --orca-input: #3f3f46;
+}
+/* The window is the panel: no page margin around it, and its own scroll. */
+html, body { height: 100%; }

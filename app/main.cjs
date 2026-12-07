@@ -1,0 +1,186 @@
+// AI Token Ranking for macOS and Windows. It runs the Orca plugin's worker (build/worker.cjs) in a
+// utility process (app/worker-host.cjs) and shows the plugin's panel in a window that opens from the
+// menu bar (macOS) or the system tray (Windows).
+const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, shell, utilityProcess } = require('electron')
+const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
+const { join } = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+const BUILD = join(__dirname, '..', 'build')
+const WINDOW_WIDTH = 400
+const WINDOW_HEIGHT = 640
+const IS_MAC = process.platform === 'darwin'
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'atr', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+
+/** One JSON file per store, written whole through a temporary file. */
+function jsonStore(file) {
+  let cache = null
+  const load = async () => (cache ??= JSON.parse(await readFile(file, 'utf8').catch(() => '{}')))
+  const save = async () => {
+    await mkdir(app.getPath('userData'), { recursive: true })
+    await writeFile(file + '.tmp', JSON.stringify(cache), { mode: 0o600 })
+    await rename(file + '.tmp', file)
+  }
+  return {
+    get: async (key) => (await load())[key] ?? null,
+    set: async (key, value) => { (await load())[key] = value; await save() },
+    delete: async (key) => { delete (await load())[key]; await save() }
+  }
+}
+
+const storage = jsonStore(join(app.getPath('userData'), 'storage.json'))
+const secretFile = jsonStore(join(app.getPath('userData'), 'secrets.json'))
+/** Secrets are encrypted with the OS key store (Keychain, DPAPI) before they reach the disk. */
+const secrets = {
+  get: async (key) => {
+    const stored = await secretFile.get(key)
+    return stored === null ? null : safeStorage.decryptString(Buffer.from(stored, 'base64'))
+  },
+  set: (key, value) => secretFile.set(key, safeStorage.encryptString(value).toString('base64')),
+  delete: (key) => secretFile.delete(key)
+}
+
+let tray = null
+let popup = null
+let worker = null
+let quitting = false
+/** Panel requests sent to the worker, by id, until it replies. */
+const requests = new Map()
+let nextRequest = 0
+
+/** What the worker asks of the main process: its storage and secrets, and Orca's host calls. */
+const ASKS = {
+  'storage.get': (key) => storage.get(key),
+  'storage.set': (key, value) => storage.set(key, value),
+  'storage.delete': (key) => storage.delete(key),
+  'secrets.get': (key) => secrets.get(key),
+  'secrets.set': (key, value) => secrets.set(key, value),
+  'secrets.delete': (key) => secrets.delete(key),
+  'host.statusBar.update': (params) => updateTray(params),
+  'host.notifications.show': (params) => { new Notification({ title: params.title, body: params.body }).show() }
+}
+
+function startWorker() {
+  worker = utilityProcess.fork(join(__dirname, 'worker-host.cjs'), [], { serviceName: 'AI Token Ranking worker' })
+  worker.on('message', async (message) => {
+    if (message.type === 'event') return popup?.webContents.send('plugin-event', message.event, message.payload)
+    if (message.type === 'reply') {
+      const request = requests.get(message.id)
+      requests.delete(message.id)
+      return message.error ? request?.reject(new Error(message.error)) : request?.resolve(message.value)
+    }
+    // An ask: other host calls (showing the panel) mean nothing here and answer null.
+    try {
+      const value = await (ASKS[message.method] ?? (() => null))(...message.args)
+      worker.postMessage({ type: 'answer', id: message.id, value: value ?? null })
+    } catch (failure) {
+      worker.postMessage({ type: 'answer', id: message.id, error: failure.message })
+    }
+  })
+  // A crashed worker starts again; pending requests fail.
+  worker.on('exit', () => {
+    for (const request of requests.values()) request.reject(new Error('The worker stopped.'))
+    requests.clear()
+    if (!quitting) setTimeout(startWorker, 2000)
+  })
+}
+
+/** A panel request, answered by the worker's handler of that name. */
+function requestWorker(name, input) {
+  const id = ++nextRequest
+  worker.postMessage({ type: 'request', id, name, input })
+  return new Promise((resolve, reject) => requests.set(id, { resolve, reject }))
+}
+
+/** The worker's status bar item becomes the menu bar text (macOS) and the tray tooltip. */
+function updateTray({ text, tooltip }) {
+  if (!tray) return
+  if (IS_MAC && text !== undefined) tray.setTitle(' ' + text, { fontType: 'monospacedDigit' })
+  if (tooltip !== undefined) tray.setToolTip(tooltip)
+}
+
+ipcMain.handle('plugin-request', (_event, name, input) => requestWorker(name, input))
+ipcMain.handle('storage', (_event, method, key, value) => storage[method](key, value))
+ipcMain.handle('open-external', (_event, url) => (/^https?:\/\//.test(url) ? shell.openExternal(url) : undefined))
+
+async function panelPage() {
+  const html = await readFile(join(BUILD, 'panel', 'index.html'), 'utf8')
+  const page = html.replace('<head>', '<head><link rel="stylesheet" href="/theme.css" /><script src="/theme.js"></script>')
+  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+}
+
+function createPopup() {
+  popup = new BrowserWindow({
+    width: WINDOW_WIDTH,
+    height: WINDOW_HEIGHT,
+    show: false,
+    frame: false,
+    resizable: false,
+    movable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#18181b' : '#f4f5f6',
+    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true }
+  })
+  popup.loadURL('atr://app/panel/index.html')
+  // A popover: it goes away when you click elsewhere.
+  popup.on('blur', () => popup.hide())
+}
+
+/** Opens the window under the menu bar icon (macOS) or above the tray icon (Windows), kept on screen. */
+function togglePopup() {
+  if (popup.isVisible()) return popup.hide()
+  const icon = tray.getBounds()
+  const area = screen.getDisplayNearestPoint({ x: icon.x, y: icon.y }).workArea
+  let x = Math.round(icon.x + icon.width / 2 - WINDOW_WIDTH / 2)
+  let y = IS_MAC ? icon.y + icon.height + 4 : icon.y - WINDOW_HEIGHT - 4
+  x = Math.min(Math.max(x, area.x + 4), area.x + area.width - WINDOW_WIDTH - 4)
+  y = Math.min(Math.max(y, area.y + 4), area.y + area.height - WINDOW_HEIGHT - 4)
+  popup.setPosition(x, y, false)
+  popup.show()
+  popup.focus()
+  void requestWorker('overview.refresh').catch(() => undefined)
+}
+
+function createTray() {
+  const image = nativeImage.createFromPath(join(__dirname, IS_MAC ? 'trayTemplate.png' : 'tray.png'))
+  tray = new Tray(image)
+  tray.setToolTip('AI Token Ranking')
+  tray.on('click', togglePopup)
+  tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate([
+    { label: 'Open AI Token Ranking', click: togglePopup },
+    { label: 'Refresh usage', click: () => void requestWorker('overview.refresh').catch(() => undefined) },
+    { type: 'separator' },
+    { label: 'Open at login', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
+      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
+    { label: 'Quit', role: 'quit' }
+  ])))
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+
+app.whenReady().then(() => {
+  if (IS_MAC) app.dock.hide()
+  protocol.handle('atr', (request) => {
+    const path = decodeURIComponent(new URL(request.url).pathname)
+    // The panel page gets the desktop theme in front of the plugin's own stylesheet.
+    if (path === '/panel/index.html') return panelPage()
+    if (path === '/theme.css' || path === '/theme.js') return net.fetch(pathToFileURL(join(__dirname, path.slice(1))).toString())
+    return net.fetch(pathToFileURL(join(BUILD, path)).toString())
+  })
+  createTray()
+  createPopup()
+  startWorker()
+})
+
+app.on('before-quit', () => { quitting = true })
+// Opening the app again (Finder, Start menu) shows the window; the app has to take focus first or it hides at once.
+app.on('second-instance', () => {
+  if (!tray) return
+  app.focus({ steal: true })
+  if (!popup.isVisible()) togglePopup()
+})
+// The app lives in the menu bar; closing its window does not quit it.
+app.on('window-all-closed', (event) => event.preventDefault())
