@@ -1,5 +1,9 @@
 # League of Tokens for macOS and Windows
 
+![League of Tokens](docs/cover.png)
+
+**[Download the latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest)**: a notarized DMG for Apple silicon and Intel Macs, and installers for Windows x64 and ARM.
+
 AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows). It is the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking) (formerly AI Token Ranking) as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
 
 - **Menu bar / tray**: today's tokens, cost and this week's rank. Click it to open the panel under the icon. Right-click for Refresh, Open at login and Quit.
