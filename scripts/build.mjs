@@ -1,12 +1,12 @@
-// Builds the app from the Orca plugin next to it: the plugin's worker becomes build/worker.cjs and its
-// panel is copied to build/panel, so the plugin and the app share one codebase.
+// Builds the app from the Orca plugin (next to this folder, or where PLUGIN_DIR says): the plugin's
+// worker becomes build/worker.cjs and its panel is copied to build/panel, so both share one codebase.
 import { build } from 'esbuild'
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
-const plugin = join(here, '..', 'ai-token-ranking')
+const plugin = process.env.PLUGIN_DIR ?? join(here, '..', 'ai-token-ranking')
 const out = join(here, 'build')
 
 await rm(out, { recursive: true, force: true })

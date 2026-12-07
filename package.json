@@ -1,8 +1,8 @@
 {
-  "name": "ai-token-ranking-desktop",
-  "productName": "AI Token Ranking",
-  "version": "0.1.0",
-  "description": "AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows).",
+  "name": "league-of-tokens",
+  "productName": "League of Tokens",
+  "version": "1.0.0",
+  "description": "League of Tokens: AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows).",
   "license": "MIT",
   "author": "quddlr9015",
   "main": "app/main.cjs",
@@ -17,8 +17,8 @@
     "esbuild": "^0.28.2"
   },
   "build": {
-    "appId": "com.quddlr9015.ai-token-ranking",
-    "productName": "AI Token Ranking",
+    "appId": "com.quddlr9015.league-of-tokens",
+    "productName": "League of Tokens",
     "files": [
       "app/**",
       "build/**",
@@ -38,7 +38,9 @@
       "icon": "app/icon.png",
       "extendInfo": {
         "LSUIElement": true
-      }
+      },
+      "notarize": true,
+      "hardenedRuntime": true
     },
     "win": {
       "target": [
@@ -55,6 +57,8 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false
-    }
-  }
+    },
+    "artifactName": "League-of-Tokens-${version}-${os}-${arch}.${ext}"
+  },
+  "repository": "https://github.com/quddlr9015/league-of-tokens"
 }

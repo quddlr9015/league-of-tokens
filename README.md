@@ -1,6 +1,6 @@
-# AI Token Ranking for macOS and Windows
+# League of Tokens for macOS and Windows
 
-AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows). It is the [AI Token Ranking](../ai-token-ranking) Orca plugin as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
+AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows). It is the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking) (formerly AI Token Ranking) as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
 
 - **Menu bar / tray**: today's tokens, cost and this week's rank. Click it to open the panel under the icon. Right-click for Refresh, Open at login and Quit.
 - **Panel**: Usage, Ranking (people, countries and the world map) and Settings, exactly as in Orca.
@@ -19,7 +19,9 @@ The app has no copy of the plugin. `npm run build` bundles the plugin's worker (
 ```sh
 npm install
 npm start                                   # build and run
-npm run dist -- --mac dmg --arm64           # signed with the Developer ID in the keychain
-npm run dist -- --win zip --x64             # Windows build (NSIS needs a Windows or x64 host)
+APPLE_KEYCHAIN_PROFILE=<notarytool profile> npm run dist -- --mac dmg --arm64 --x64   # signed and notarized
+npm run dist -- --win zip --x64             # Windows zip; the installer is built by .github/workflows/windows.yml
 node scripts/icons.mjs app                  # redraw the tray icons
 ```
+
+The macOS build is signed with the Developer ID certificate in the keychain and notarized with a `notarytool` keychain profile (`xcrun notarytool store-credentials`). Pushing a `v*` tag builds the Windows installer on a Windows runner and attaches it to that release.

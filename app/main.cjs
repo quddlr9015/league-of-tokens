@@ -1,4 +1,4 @@
-// AI Token Ranking for macOS and Windows. It runs the Orca plugin's worker (build/worker.cjs) in a
+// League of Tokens for macOS and Windows. It runs the Orca plugin's worker (build/worker.cjs) in a
 // utility process (app/worker-host.cjs) and shows the plugin's panel in a window that opens from the
 // menu bar (macOS) or the system tray (Windows).
 const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, shell, utilityProcess } = require('electron')
@@ -62,7 +62,7 @@ const ASKS = {
 }
 
 function startWorker() {
-  worker = utilityProcess.fork(join(__dirname, 'worker-host.cjs'), [], { serviceName: 'AI Token Ranking worker' })
+  worker = utilityProcess.fork(join(__dirname, 'worker-host.cjs'), [], { serviceName: 'League of Tokens worker' })
   worker.on('message', async (message) => {
     if (message.type === 'event') return popup?.webContents.send('plugin-event', message.event, message.payload)
     if (message.type === 'reply') {
@@ -147,10 +147,10 @@ function togglePopup() {
 function createTray() {
   const image = nativeImage.createFromPath(join(__dirname, IS_MAC ? 'trayTemplate.png' : 'tray.png'))
   tray = new Tray(image)
-  tray.setToolTip('AI Token Ranking')
+  tray.setToolTip('League of Tokens')
   tray.on('click', togglePopup)
   tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate([
-    { label: 'Open AI Token Ranking', click: togglePopup },
+    { label: 'Open League of Tokens', click: togglePopup },
     { label: 'Refresh usage', click: () => void requestWorker('overview.refresh').catch(() => undefined) },
     { type: 'separator' },
     { label: 'Open at login', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
