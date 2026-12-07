@@ -20,5 +20,10 @@ contextBridge.exposeInMainWorld('orca', {
       return { dispose: () => listeners.get(name).delete(listener) }
     }
   },
-  shell: { openExternal: (url) => ipcRenderer.invoke('open-external', url) }
+  shell: { openExternal: (url) => ipcRenderer.invoke('open-external', url) },
+  /** Only in the desktop app: the downloaded update ({ version, required } or null), and restarting into it. */
+  desktopApp: {
+    update: () => ipcRenderer.invoke('app-update', 'get'),
+    restart: () => ipcRenderer.invoke('app-update', 'restart')
+  }
 })

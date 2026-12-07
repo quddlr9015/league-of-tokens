@@ -21,6 +21,10 @@ const IS_LINUX = process.platform === 'linux'
 /** Electron's login items cover macOS and Windows; Linux desktops start what ~/.config/autostart lists. */
 const AUTOSTART_FILE = join(app.getPath('home'), '.config', 'autostart', 'league-of-tokens.desktop')
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000
+/** Opening the window checks for an update too, at most this often. */
+const OPEN_CHECK_MS = 15 * 60 * 1000
+/** The ranking server, which says which app versions should update now (GET /v1/updates). */
+const API_ORIGIN = 'https://herdr-rank-api.kohanacloud.com'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'atr', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -58,6 +62,11 @@ let trayText = null
 let popup = null
 /** The version a downloaded update brings, once it is ready to install. */
 let updateReady = null
+/** Whether the server asks this version to update now, and to install it by itself while the window is closed. */
+let updateRequired = false
+let updateForced = false
+let checkForUpdate = null
+let lastUpdateCheck = 0
 let worker = null
 let quitting = false
 /** Panel requests sent to the worker, by id, until it replies. */
@@ -122,6 +131,7 @@ function updateTray({ text, tooltip }) {
 ipcMain.handle('plugin-request', (_event, name, input) => requestWorker(name, input))
 ipcMain.handle('storage', (_event, method, key, value) => storage[method](key, value))
 ipcMain.handle('open-external', (_event, url) => (/^https?:\/\//.test(url) ? shell.openExternal(url) : undefined))
+ipcMain.handle('app-update', (_event, method) => (method === 'restart' && updateReady ? autoUpdater.quitAndInstall(true, true) : appUpdate()))
 
 async function panelPage() {
   const html = await readFile(join(BUILD, 'panel', 'index.html'), 'utf8')
@@ -149,7 +159,10 @@ function createPopup([width, height]) {
   popup.loadURL('atr://app/panel/index.html')
   // A popover: it goes away when you click elsewhere.
   popup.on('blur', () => popup.hide())
-  popup.on('hide', () => void storage.set(WINDOW_SIZE_KEY, popup.getSize()))
+  popup.on('hide', () => {
+    void storage.set(WINDOW_SIZE_KEY, popup.getSize())
+    installIfForced()
+  })
 }
 
 /**
@@ -177,6 +190,7 @@ function togglePopup() {
   popup.show()
   popup.focus()
   void requestWorker('overview.refresh').catch(() => undefined)
+  if (checkForUpdate && Date.now() - lastUpdateCheck > OPEN_CHECK_MS) checkForUpdate()
 }
 
 function opensAtLogin() {
@@ -220,21 +234,61 @@ function createTray() {
  * Looks for a newer release on GitHub at start and every 6 hours and downloads it in the background.
  * It installs when the app quits, or at once from the tray menu. The .deb on Linux asks for the password to install.
  */
+/** -1, 0 or 1 as version a ("x.y.z") is older than, the same as or newer than b. */
+function compareVersions(a, b) {
+  const left = a.split('.').map(Number)
+  const right = b.split('.').map(Number)
+  for (let index = 0; index < 3; index++) {
+    if (left[index] !== right[index]) return left[index] < right[index] ? -1 : 1
+  }
+  return 0
+}
+
+/** The downloaded update the panel shows, with a restart button, or null. */
+const appUpdate = () => (updateReady ? { version: updateReady, required: updateRequired } : null)
+
+/** A forced update installs once it is downloaded and the window is closed, so it never interrupts someone using it. */
+function installIfForced() {
+  if (updateReady && updateForced && !popup.isVisible()) autoUpdater.quitAndInstall(true, true)
+}
+
+/** Asks the server whether this version should update now; an older server or a failed ask changes nothing. */
+async function loadUpdateRule() {
+  const response = await net.fetch(API_ORIGIN + '/v1/updates').catch(() => null)
+  const rule = response?.ok ? await response.json().catch(() => null) : null
+  const minimum = rule?.app?.minimum
+  if (!rule) return
+  updateRequired = Boolean(minimum && compareVersions(app.getVersion(), minimum) < 0)
+  updateForced = updateRequired && rule.app.force === true
+}
+
+/**
+ * Looks for a newer release on GitHub at start, every 6 hours and when the window opens (at most every 15 minutes),
+ * and downloads it in the background. It installs when the app quits, from Restart now in the panel or the tray
+ * menu, or by itself when the server forces it. The .deb on Linux asks for the password to install.
+ */
 function startUpdates() {
   if (!app.isPackaged) return
   autoUpdater.on('update-downloaded', ({ version }) => {
     updateReady = version
     if (IS_LINUX) tray.setContextMenu(trayMenu())
+    popup?.webContents.send('plugin-event', 'app.update', appUpdate())
     new Notification({
       title: 'League of Tokens ' + version + ' is ready',
-      body: 'It installs when you quit. To install it now, choose Restart to update in the tray menu.'
+      body: 'It installs when you quit. To install it now, choose Restart now in the window or Restart to update in the tray menu.'
     }).show()
+    installIfForced()
   })
   // A failed check (offline, or a release still being uploaded) is tried again at the next one.
   autoUpdater.on('error', () => undefined)
-  const check = () => autoUpdater.checkForUpdates().catch(() => undefined)
-  check()
-  setInterval(check, UPDATE_CHECK_MS)
+  checkForUpdate = async () => {
+    lastUpdateCheck = Date.now()
+    await loadUpdateRule()
+    popup?.webContents.send('plugin-event', 'app.update', appUpdate())
+    await autoUpdater.checkForUpdates().catch(() => undefined)
+  }
+  void checkForUpdate()
+  setInterval(() => void checkForUpdate(), UPDATE_CHECK_MS)
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
