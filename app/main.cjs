@@ -192,7 +192,7 @@ function trayMenu() {
 }
 
 function createTray() {
-  // The mascot in colour; tray@2x.png is picked on Retina and high-DPI screens.
+  // The app logo in colour; tray@2x.png is picked on Retina and high-DPI screens.
   const image = nativeImage.createFromPath(join(__dirname, 'tray.png'))
   tray = new Tray(image)
   tray.setToolTip('League of Tokens')
