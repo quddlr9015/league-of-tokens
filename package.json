@@ -1,10 +1,11 @@
 {
   "name": "league-of-tokens",
   "productName": "League of Tokens",
-  "version": "1.0.3",
-  "description": "League of Tokens: AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows).",
+  "version": "1.0.4",
+  "description": "League of Tokens: AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows, Linux).",
   "license": "MIT",
-  "author": "quddlr9015",
+  "author": "quddlr9015 <quddlr9015@users.noreply.github.com>",
+  "homepage": "https://leagueoftokens.kohanacloud.com",
   "main": "app/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -53,6 +54,15 @@
         }
       ],
       "icon": "app/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development",
+      "icon": "app/icon.png",
+      "synopsis": "AI token usage and leaderboards in the system tray"
     },
     "nsis": {
       "oneClick": true,

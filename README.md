@@ -1,10 +1,10 @@
-# League of Tokens for macOS and Windows
+# League of Tokens for macOS, Windows and Linux
 
 ![League of Tokens](docs/cover.png)
 
-**[Download at leagueoftokens.kohanacloud.com](https://leagueoftokens.kohanacloud.com)** or from the [latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest): a notarized DMG for Apple silicon and Intel Macs, and installers for Windows x64 and ARM.
+**[Download at leagueoftokens.kohanacloud.com](https://leagueoftokens.kohanacloud.com)** or from the [latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest): a notarized DMG for Apple silicon and Intel Macs, installers for Windows x64 and ARM, and an AppImage and a .deb for Linux x64 and ARM.
 
-AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows). It is the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking) (formerly AI Token Ranking) as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
+AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows, Linux). It is the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking) (formerly AI Token Ranking) as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
 
 - **Menu bar / tray**: today's tokens, cost and this week's rank. Click it to open the panel under the icon. Right-click for Refresh, Open at login and Quit.
 - **Panel**: Usage, Ranking (people, countries and the world map) and Settings, exactly as in Orca.
@@ -27,4 +27,6 @@ APPLE_KEYCHAIN_PROFILE=<notarytool profile> npm run dist -- --mac dmg --arm64 --
 npm run dist -- --win zip --x64             # Windows zip; the installer is built by .github/workflows/windows.yml
 ```
 
-The macOS build is signed with the Developer ID certificate in the keychain and notarized with a `notarytool` keychain profile (`xcrun notarytool store-credentials`). Pushing a `v*` tag builds the Windows installer on a Windows runner and attaches it to that release.
+The macOS build is signed with the Developer ID certificate in the keychain and notarized with a `notarytool` keychain profile (`xcrun notarytool store-credentials`). Pushing a `v*` tag builds the Windows installer on a Windows runner and the Linux AppImage and .deb on Linux runners (`.github/workflows/linux.yml`), and attaches them to that release.
+
+On Linux the tray icon needs a desktop with a system tray: KDE, Xfce and Cinnamon have one, and GNOME needs the AppIndicator extension (installed by default on Ubuntu). Linux trays open a menu instead of the window, so the window opens from Open League of Tokens and appears at the top right of the screen.

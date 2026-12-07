@@ -1,15 +1,19 @@
-// League of Tokens for macOS and Windows. It runs the Orca plugin's worker (build/worker.cjs) in a
+// League of Tokens for macOS, Windows and Linux. It runs the Orca plugin's worker (build/worker.cjs) in a
 // utility process (app/worker-host.cjs) and shows the plugin's panel in a window that opens from the
-// menu bar (macOS) or the system tray (Windows).
+// menu bar (macOS) or the system tray (Windows, Linux).
 const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, shell, utilityProcess } = require('electron')
-const { mkdir, readFile, rename, writeFile } = require('node:fs/promises')
-const { join } = require('node:path')
+const { existsSync } = require('node:fs')
+const { mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises')
+const { dirname, join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
 const BUILD = join(__dirname, '..', 'build')
 const WINDOW_WIDTH = 400
 const WINDOW_HEIGHT = 640
 const IS_MAC = process.platform === 'darwin'
+const IS_LINUX = process.platform === 'linux'
+/** Electron's login items cover macOS and Windows; Linux desktops start what ~/.config/autostart lists. */
+const AUTOSTART_FILE = join(app.getPath('home'), '.config', 'autostart', 'league-of-tokens.desktop')
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'atr', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -42,6 +46,8 @@ const secrets = {
 }
 
 let tray = null
+/** The status bar text; Linux trays show no tooltip, so it heads the tray menu there. */
+let trayText = null
 let popup = null
 let worker = null
 let quitting = false
@@ -93,11 +99,15 @@ function requestWorker(name, input) {
   return new Promise((resolve, reject) => requests.set(id, { resolve, reject }))
 }
 
-/** The worker's status bar item becomes the menu bar text (macOS) and the tray tooltip. */
+/** The worker's status bar item becomes the menu bar text (macOS), the tray tooltip, and the first tray menu line (Linux). */
 function updateTray({ text, tooltip }) {
   if (!tray) return
   if (IS_MAC && text !== undefined) tray.setTitle(' ' + text, { fontType: 'monospacedDigit' })
   if (tooltip !== undefined) tray.setToolTip(tooltip)
+  if (IS_LINUX && text !== undefined) {
+    trayText = text
+    tray.setContextMenu(trayMenu())
+  }
 }
 
 ipcMain.handle('plugin-request', (_event, name, input) => requestWorker(name, input))
@@ -129,13 +139,21 @@ function createPopup() {
   popup.on('blur', () => popup.hide())
 }
 
-/** Opens the window under the menu bar icon (macOS) or above the tray icon (Windows), kept on screen. */
+/**
+ * Opens the window under the menu bar icon (macOS) or above the tray icon (Windows), kept on screen.
+ * Linux trays do not say where their icon is, so there it opens at the top right of the screen with the pointer.
+ */
 function togglePopup() {
   if (popup.isVisible()) return popup.hide()
   const icon = tray.getBounds()
-  const area = screen.getDisplayNearestPoint({ x: icon.x, y: icon.y }).workArea
-  let x = Math.round(icon.x + icon.width / 2 - WINDOW_WIDTH / 2)
-  let y = IS_MAC ? icon.y + icon.height + 4 : icon.y - WINDOW_HEIGHT - 4
+  const knowsIcon = icon.width > 0
+  const area = screen.getDisplayNearestPoint(knowsIcon ? { x: icon.x, y: icon.y } : screen.getCursorScreenPoint()).workArea
+  let x = area.x + area.width
+  let y = area.y
+  if (knowsIcon) {
+    x = Math.round(icon.x + icon.width / 2 - WINDOW_WIDTH / 2)
+    y = IS_MAC ? icon.y + icon.height + 4 : icon.y - WINDOW_HEIGHT - 4
+  }
   x = Math.min(Math.max(x, area.x + 4), area.x + area.width - WINDOW_WIDTH - 4)
   y = Math.min(Math.max(y, area.y + 4), area.y + area.height - WINDOW_HEIGHT - 4)
   popup.setPosition(x, y, false)
@@ -144,20 +162,39 @@ function togglePopup() {
   void requestWorker('overview.refresh').catch(() => undefined)
 }
 
+function opensAtLogin() {
+  return IS_LINUX ? existsSync(AUTOSTART_FILE) : app.getLoginItemSettings().openAtLogin
+}
+
+async function setOpenAtLogin(on) {
+  if (!IS_LINUX) return app.setLoginItemSettings({ openAtLogin: on })
+  if (!on) return rm(AUTOSTART_FILE, { force: true })
+  await mkdir(dirname(AUTOSTART_FILE), { recursive: true })
+  // An AppImage runs from a temporary mount, so autostart names the AppImage file itself.
+  const command = process.env.APPIMAGE ?? process.execPath
+  await writeFile(AUTOSTART_FILE, '[Desktop Entry]\nType=Application\nName=League of Tokens\nExec="' + command + '"\n')
+}
+
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    ...(trayText ? [{ label: trayText, enabled: false }, { type: 'separator' }] : []),
+    { label: 'Open League of Tokens', click: togglePopup },
+    { label: 'Refresh usage', click: () => void requestWorker('overview.refresh').catch(() => undefined) },
+    { type: 'separator' },
+    { label: 'Open at login', type: 'checkbox', checked: opensAtLogin(), click: (item) => void setOpenAtLogin(item.checked) },
+    { label: 'Quit', role: 'quit' }
+  ])
+}
+
 function createTray() {
   // The mascot in colour; tray@2x.png is picked on Retina and high-DPI screens.
   const image = nativeImage.createFromPath(join(__dirname, 'tray.png'))
   tray = new Tray(image)
   tray.setToolTip('League of Tokens')
   tray.on('click', togglePopup)
-  tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate([
-    { label: 'Open League of Tokens', click: togglePopup },
-    { label: 'Refresh usage', click: () => void requestWorker('overview.refresh').catch(() => undefined) },
-    { type: 'separator' },
-    { label: 'Open at login', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
-      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
-    { label: 'Quit', role: 'quit' }
-  ])))
+  tray.on('right-click', () => tray.popUpContextMenu(trayMenu()))
+  // Most Linux trays (AppIndicator) send no clicks and open the menu set here instead.
+  if (IS_LINUX) tray.setContextMenu(trayMenu())
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
