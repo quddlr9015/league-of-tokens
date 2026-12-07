@@ -59,7 +59,8 @@ jobs:
           for ($i = 0; $i -lt 36; $i++) {
             Start-Sleep 5
             $version = (Get-Item $env:APP_EXE -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
-            if ($version -eq $latest) { "Updated to $version after $(($i + 1) * 5) s"; exit 0 }
+            # Windows reports four parts (1.2.3.0) for the release's three (1.2.3).
+            if ($version -eq "$latest.0") { "Updated to $version after $(($i + 1) * 5) s"; exit 0 }
           }
           "Still at $version, expected $latest"
           Get-ChildItem "$env:LOCALAPPDATA\league-of-tokens-updater" -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length
