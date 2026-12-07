@@ -2,7 +2,7 @@
 
 ![League of Tokens](docs/cover.png)
 
-**[Download the latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest)**: a notarized DMG for Apple silicon and Intel Macs, and installers for Windows x64 and ARM.
+**[Download at leagueoftokens.kohanacloud.com](https://leagueoftokens.kohanacloud.com)** or from the [latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest): a notarized DMG for Apple silicon and Intel Macs, and installers for Windows x64 and ARM.
 
 AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows). It is the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking) (formerly AI Token Ranking) as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
 
@@ -25,7 +25,6 @@ npm install
 npm start                                   # build and run
 APPLE_KEYCHAIN_PROFILE=<notarytool profile> npm run dist -- --mac dmg --arm64 --x64   # signed and notarized
 npm run dist -- --win zip --x64             # Windows zip; the installer is built by .github/workflows/windows.yml
-node scripts/icons.mjs app                  # redraw the tray icons
 ```
 
 The macOS build is signed with the Developer ID certificate in the keychain and notarized with a `notarytool` keychain profile (`xcrun notarytool store-credentials`). Pushing a `v*` tag builds the Windows installer on a Windows runner and attaches it to that release.

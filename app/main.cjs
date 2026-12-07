@@ -145,7 +145,8 @@ function togglePopup() {
 }
 
 function createTray() {
-  const image = nativeImage.createFromPath(join(__dirname, IS_MAC ? 'trayTemplate.png' : 'tray.png'))
+  // The mascot in colour; tray@2x.png is picked on Retina and high-DPI screens.
+  const image = nativeImage.createFromPath(join(__dirname, 'tray.png'))
   tray = new Tray(image)
   tray.setToolTip('League of Tokens')
   tray.on('click', togglePopup)

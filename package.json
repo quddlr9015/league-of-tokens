@@ -1,7 +1,7 @@
 {
   "name": "league-of-tokens",
   "productName": "League of Tokens",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "League of Tokens: AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows).",
   "license": "MIT",
   "author": "quddlr9015",
