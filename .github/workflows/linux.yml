@@ -41,4 +41,5 @@ jobs:
         working-directory: app
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${GITHUB_REF_NAME}" dist/*.AppImage dist/*.deb --clobber
+        # latest-linux*.yml lets installed apps find and download the update.
+        run: gh release upload "${GITHUB_REF_NAME}" dist/*.AppImage dist/*.deb dist/latest-linux*.yml --clobber

@@ -1,7 +1,7 @@
 {
   "name": "league-of-tokens",
   "productName": "League of Tokens",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "League of Tokens: AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows, Linux).",
   "license": "MIT",
   "author": "quddlr9015 <quddlr9015@users.noreply.github.com>",
@@ -29,6 +29,13 @@
       "target": [
         {
           "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "arm64",
             "x64"
@@ -70,5 +77,8 @@
     },
     "artifactName": "League-of-Tokens-${version}-${os}-${arch}.${ext}"
   },
-  "repository": "https://github.com/quddlr9015/league-of-tokens"
+  "repository": "https://github.com/quddlr9015/league-of-tokens",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
 }

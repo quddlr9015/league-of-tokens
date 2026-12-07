@@ -2,6 +2,7 @@
 // utility process (app/worker-host.cjs) and shows the plugin's panel in a window that opens from the
 // menu bar (macOS) or the system tray (Windows, Linux).
 const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, shell, utilityProcess } = require('electron')
+const { autoUpdater } = require('electron-updater')
 const { existsSync } = require('node:fs')
 const { mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises')
 const { dirname, join } = require('node:path')
@@ -14,6 +15,7 @@ const IS_MAC = process.platform === 'darwin'
 const IS_LINUX = process.platform === 'linux'
 /** Electron's login items cover macOS and Windows; Linux desktops start what ~/.config/autostart lists. */
 const AUTOSTART_FILE = join(app.getPath('home'), '.config', 'autostart', 'league-of-tokens.desktop')
+const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'atr', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -49,6 +51,8 @@ let tray = null
 /** The status bar text; Linux trays show no tooltip, so it heads the tray menu there. */
 let trayText = null
 let popup = null
+/** The version a downloaded update brings, once it is ready to install. */
+let updateReady = null
 let worker = null
 let quitting = false
 /** Panel requests sent to the worker, by id, until it replies. */
@@ -178,6 +182,7 @@ async function setOpenAtLogin(on) {
 function trayMenu() {
   return Menu.buildFromTemplate([
     ...(trayText ? [{ label: trayText, enabled: false }, { type: 'separator' }] : []),
+    ...(updateReady ? [{ label: 'Restart to update to ' + updateReady, click: () => autoUpdater.quitAndInstall() }, { type: 'separator' }] : []),
     { label: 'Open League of Tokens', click: togglePopup },
     { label: 'Refresh usage', click: () => void requestWorker('overview.refresh').catch(() => undefined) },
     { type: 'separator' },
@@ -197,6 +202,27 @@ function createTray() {
   if (IS_LINUX) tray.setContextMenu(trayMenu())
 }
 
+/**
+ * Looks for a newer release on GitHub at start and every 6 hours and downloads it in the background.
+ * It installs when the app quits, or at once from the tray menu. The .deb on Linux asks for the password to install.
+ */
+function startUpdates() {
+  if (!app.isPackaged) return
+  autoUpdater.on('update-downloaded', ({ version }) => {
+    updateReady = version
+    if (IS_LINUX) tray.setContextMenu(trayMenu())
+    new Notification({
+      title: 'League of Tokens ' + version + ' is ready',
+      body: 'It installs when you quit. To install it now, choose Restart to update in the tray menu.'
+    }).show()
+  })
+  // A failed check (offline, or a release still being uploaded) is tried again at the next one.
+  autoUpdater.on('error', () => undefined)
+  const check = () => autoUpdater.checkForUpdates().catch(() => undefined)
+  check()
+  setInterval(check, UPDATE_CHECK_MS)
+}
+
 if (!app.requestSingleInstanceLock()) app.quit()
 
 app.whenReady().then(() => {
@@ -211,6 +237,7 @@ app.whenReady().then(() => {
   createTray()
   createPopup()
   startWorker()
+  startUpdates()
 })
 
 app.on('before-quit', () => { quitting = true })

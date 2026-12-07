@@ -35,4 +35,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: gh release upload "${GITHUB_REF_NAME}" dist/*.exe --clobber
+        # latest.yml and the block maps let installed apps find and download the update.
+        run: gh release upload "${GITHUB_REF_NAME}" dist/*.exe dist/*.exe.blockmap dist/latest.yml --clobber
