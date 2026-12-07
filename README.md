@@ -7,7 +7,7 @@
 AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows, Linux). It is the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking) (formerly AI Token Ranking) as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
 
 - **Menu bar / tray**: today's tokens, cost and this week's rank. Click it to open the panel under the icon. Right-click for Refresh, Open at login and Quit.
-- **Panel**: Usage, Ranking (people, countries and the world map) and Settings, exactly as in Orca.
+- **Panel**: Usage, Ranking (people, countries and the world map, and private leagues) and Settings, exactly as in Orca.
 - **One machine, one count**: it reuses the machine id and log ledger of the Orca plugin and the Herdr mod, so running them side by side does not count usage twice.
 
 ## How it is built
