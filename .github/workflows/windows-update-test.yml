@@ -1,0 +1,66 @@
+# Manual check that an installed Windows app updates itself: installs an older release, lets it
+# download the newest one, quits it as the tray's Quit does, and checks the installed version.
+name: Windows update test
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Release to install first
+        default: '1.2.2'
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the older release
+        run: |
+          gh release download "v${{ inputs.from }}" -R ${{ github.repository }} -p "League-of-Tokens-${{ inputs.from }}-win-x64.exe" -O old.exe
+          Start-Process .\old.exe -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'League of Tokens.exe' | Select-Object -First 1
+          "Installed at $($exe.FullName), version $($exe.VersionInfo.ProductVersion)"
+          "APP_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Run it until the update is downloaded
+        run: |
+          Start-Process $env:APP_EXE -ArgumentList '--inspect=9229'
+          $pending = "$env:LOCALAPPDATA\league-of-tokens-updater\pending"
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 5
+            $installer = Get-ChildItem $pending -Filter '*.exe' -ErrorAction SilentlyContinue
+            if ($installer) { "Downloaded $($installer.Name) after $(($i + 1) * 5) s"; break }
+          }
+          Get-ChildItem $pending -ErrorAction SilentlyContinue | Format-Table Name, Length
+          if (-not $installer) { throw 'No update was downloaded in 5 minutes' }
+          # The download finishes before the update is checked and marked ready.
+          Start-Sleep 15
+      - name: Quit the app as the tray's Quit does
+        run: |
+          $script = @'
+          const [target] = await (await fetch('http://127.0.0.1:9229/json/list')).json()
+          const socket = new WebSocket(target.webSocketDebuggerUrl)
+          await new Promise((resolve) => socket.addEventListener('open', resolve))
+          socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "process.mainModule.require('electron').app.quit()" } }))
+          await new Promise((resolve) => setTimeout(resolve, 2000))
+          socket.close()
+          '@
+          Set-Content quit.mjs $script
+          node quit.mjs
+      - name: Check the installed version
+        run: |
+          $latest = (gh release view -R ${{ github.repository }} --json tagName -q .tagName).TrimStart('v')
+          for ($i = 0; $i -lt 36; $i++) {
+            Start-Sleep 5
+            $version = (Get-Item $env:APP_EXE -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+            if ($version -eq $latest) { "Updated to $version after $(($i + 1) * 5) s"; exit 0 }
+          }
+          "Still at $version, expected $latest"
+          Get-ChildItem "$env:LOCALAPPDATA\league-of-tokens-updater" -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length
+          exit 1
