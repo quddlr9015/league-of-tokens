@@ -9,8 +9,13 @@ const { dirname, join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
 const BUILD = join(__dirname, '..', 'build')
+/** The window's first size; dragging its edges changes it, and the size it had when it last hid is kept. */
 const WINDOW_WIDTH = 400
 const WINDOW_HEIGHT = 640
+const MIN_WIDTH = 360
+const MAX_WIDTH = 720
+const MIN_HEIGHT = 480
+const WINDOW_SIZE_KEY = 'window-size'
 const IS_MAC = process.platform === 'darwin'
 const IS_LINUX = process.platform === 'linux'
 /** Electron's login items cover macOS and Windows; Linux desktops start what ~/.config/autostart lists. */
@@ -124,13 +129,16 @@ async function panelPage() {
   return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8' } })
 }
 
-function createPopup() {
+function createPopup([width, height]) {
   popup = new BrowserWindow({
-    width: WINDOW_WIDTH,
-    height: WINDOW_HEIGHT,
+    width,
+    height,
+    minWidth: MIN_WIDTH,
+    maxWidth: MAX_WIDTH,
+    minHeight: MIN_HEIGHT,
     show: false,
     frame: false,
-    resizable: false,
+    resizable: true,
     movable: false,
     fullscreenable: false,
     skipTaskbar: true,
@@ -141,6 +149,7 @@ function createPopup() {
   popup.loadURL('atr://app/panel/index.html')
   // A popover: it goes away when you click elsewhere.
   popup.on('blur', () => popup.hide())
+  popup.on('hide', () => void storage.set(WINDOW_SIZE_KEY, popup.getSize()))
 }
 
 /**
@@ -152,14 +161,18 @@ function togglePopup() {
   const icon = tray.getBounds()
   const knowsIcon = icon.width > 0
   const area = screen.getDisplayNearestPoint(knowsIcon ? { x: icon.x, y: icon.y } : screen.getCursorScreenPoint()).workArea
+  // A window made taller than this screen is shortened to fit it.
+  const [width] = popup.getSize()
+  const height = Math.min(popup.getSize()[1], area.height - 8)
+  popup.setSize(width, height, false)
   let x = area.x + area.width
   let y = area.y
   if (knowsIcon) {
-    x = Math.round(icon.x + icon.width / 2 - WINDOW_WIDTH / 2)
-    y = IS_MAC ? icon.y + icon.height + 4 : icon.y - WINDOW_HEIGHT - 4
+    x = Math.round(icon.x + icon.width / 2 - width / 2)
+    y = IS_MAC ? icon.y + icon.height + 4 : icon.y - height - 4
   }
-  x = Math.min(Math.max(x, area.x + 4), area.x + area.width - WINDOW_WIDTH - 4)
-  y = Math.min(Math.max(y, area.y + 4), area.y + area.height - WINDOW_HEIGHT - 4)
+  x = Math.min(Math.max(x, area.x + 4), area.x + area.width - width - 4)
+  y = Math.min(Math.max(y, area.y + 4), area.y + area.height - height - 4)
   popup.setPosition(x, y, false)
   popup.show()
   popup.focus()
@@ -185,6 +198,7 @@ function trayMenu() {
     ...(updateReady ? [{ label: 'Restart to update to ' + updateReady, click: () => autoUpdater.quitAndInstall() }, { type: 'separator' }] : []),
     { label: 'Open League of Tokens', click: togglePopup },
     { label: 'Refresh usage', click: () => void requestWorker('overview.refresh').catch(() => undefined) },
+    { label: 'Reset window size', click: () => popup.setSize(WINDOW_WIDTH, WINDOW_HEIGHT) },
     { type: 'separator' },
     { label: 'Open at login', type: 'checkbox', checked: opensAtLogin(), click: (item) => void setOpenAtLogin(item.checked) },
     { label: 'Quit', role: 'quit' }
@@ -225,7 +239,7 @@ function startUpdates() {
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (IS_MAC) app.dock.hide()
   protocol.handle('atr', (request) => {
     const path = decodeURIComponent(new URL(request.url).pathname)
@@ -235,7 +249,7 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(join(BUILD, path)).toString())
   })
   createTray()
-  createPopup()
+  createPopup((await storage.get(WINDOW_SIZE_KEY)) ?? [WINDOW_WIDTH, WINDOW_HEIGHT])
   startWorker()
   startUpdates()
 })
