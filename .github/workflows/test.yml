@@ -83,5 +83,24 @@ jobs:
           if ($run -match 'Programs\\league-of-tokens') { $failures += 'The old open-at-login entry is still there.' }
           if (-not ($run -match 'League of Tokens')) { $failures += 'Open at login did not carry over.' }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\League of Tokens.lnk")) { $failures += 'The Start menu shortcut is missing.' }
-          if ($failures) { $failures; exit 1 }
+          if ($failures) {
+            $failures
+            # What the session hand-over had to work with, and the same decryption done here.
+            $folder = "$env:APPDATA\League of Tokens"
+            Get-ChildItem $folder | Format-Table Name, Length
+            $state = Get-Content "$folder\Local State" -Raw | ConvertFrom-Json
+            $protectedKey = [Convert]::FromBase64String($state.os_crypt.encrypted_key)
+            "Local State key starts with: " + [Text.Encoding]::ASCII.GetString($protectedKey, 0, 5)
+            Add-Type -AssemblyName System.Security
+            $key = [Security.Cryptography.ProtectedData]::Unprotect($protectedKey[5..($protectedKey.Length - 1)], $null, 'CurrentUser')
+            $sealed = [Convert]::FromBase64String((Get-Content "$folder\secrets.json" -Raw | ConvertFrom-Json).'session-token')
+            $nonce = $sealed[3..14]
+            $tag = $sealed[($sealed.Length - 16)..($sealed.Length - 1)]
+            $cipher = $sealed[15..($sealed.Length - 17)]
+            $plain = New-Object byte[] $cipher.Length
+            ([Security.Cryptography.AesGcm]::new($key, 16)).Decrypt($nonce, $cipher, $tag, $plain)
+            "Decrypted here: " + [Text.Encoding]::UTF8.GetString($plain)
+            if (Test-Path "$folder\secrets-local.json") { "secrets-local.json: " + (Get-Content "$folder\secrets-local.json" -Raw) }
+            exit 1
+          }
           'The Electron version moved to this app.'
