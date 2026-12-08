@@ -351,19 +351,25 @@ fn install_if_forced(app: &AppHandle) {
     }
 }
 
-/// The Electron versions (1.6.1 and before) on Windows registered open at login under their own name. A person who
-/// had it on keeps it on, under this app's entry.
+/// The Electron versions (1.6.1 and before) on Windows registered open at login as a Run entry starting their own
+/// program, which their uninstaller leaves behind. A person who had it on keeps it on, under this app's entry.
 #[cfg(windows)]
 fn carry_over_login_item(app: &AppHandle) {
     use std::os::windows::process::CommandExt;
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    let reg = |arguments: &[&str]| {
+    // Lowercase, as the commands are compared lowercased.
+    const ELECTRON_FOLDER: &str = r"\programs\league-of-tokens\";
+    let reg = |arguments: &[&str]| -> Option<String> {
         let mut command = std::process::Command::new("reg");
         command.args(arguments).creation_flags(0x0800_0000);
-        command.output().is_ok_and(|output| output.status.success())
+        let output = command.output().ok()?;
+        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
     };
-    for name in ["com.quddlr9015.league-of-tokens", "electron.app.League of Tokens"] {
-        if reg(&["query", RUN_KEY, "/v", name]) && reg(&["delete", RUN_KEY, "/v", name, "/f"]) {
+    // reg query lists each value as "    <name>    REG_SZ    <command>".
+    let listing = reg(&["query", RUN_KEY]).unwrap_or_default();
+    for line in listing.lines() {
+        let Some((name, command)) = line.split_once("    REG_SZ    ") else { continue };
+        if command.to_lowercase().contains(ELECTRON_FOLDER) && reg(&["delete", RUN_KEY, "/v", name.trim(), "/f"]).is_some() {
             let _ = app.autolaunch().enable();
         }
     }

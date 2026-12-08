@@ -39,7 +39,7 @@ jobs:
         run: |
           npm ci
           npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
-      - name: Install 1.6.1 and give it a session and open at login, as it stores them
+      - name: Install 1.6.1 and give it a session and open at login, as it keeps them
         run: |
           gh release download v1.6.1 -R ${{ github.repository }} -p 'League-of-Tokens-1.6.1-win-x64.exe' -O old.exe
           # Start-Process -Wait would also wait for the app an installer starts, so only the installer is waited for.
@@ -57,13 +57,14 @@ jobs:
           app.whenReady().then(() => {
             const sealed = safeStorage.encryptString('migration-test-token').toString('base64')
             writeFileSync(join(app.getPath('userData'), 'secrets.json'), JSON.stringify({ 'session-token': sealed }))
-            app.setLoginItemSettings({ openAtLogin: true, name: 'electron.app.League of Tokens' })
             app.quit()
           })
           '@ | Set-Content main.js
           npm install --no-save electron@45 | Out-Null
           npx electron . | Out-Null
           Get-Content "$env:APPDATA\League of Tokens\secrets.json"
+          # Open at login as the installed version registers it: a Run entry starting its program.
+          reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v 'electron.app.League of Tokens' /d "`"$env:LOCALAPPDATA\Programs\league-of-tokens\League of Tokens.exe`"" /f
           reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
       - name: Install this app as the Electron version's updater does
         run: |
@@ -79,7 +80,7 @@ jobs:
           if (-not ((cmdkey /list) -match 'session-token.League of Tokens')) { $failures += 'The session did not carry over.' }
           $run = reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
           $run
-          if ($run -match 'electron.app.League of Tokens') { $failures += 'The old open-at-login entry is still there.' }
+          if ($run -match 'Programs\\league-of-tokens') { $failures += 'The old open-at-login entry is still there.' }
           if (-not ($run -match 'League of Tokens')) { $failures += 'Open at login did not carry over.' }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\League of Tokens.lnk")) { $failures += 'The Start menu shortcut is missing.' }
           if ($failures) { $failures; exit 1 }
