@@ -3,12 +3,17 @@
 // menu bar (macOS) or the system tray (Windows, Linux).
 const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, shell, utilityProcess } = require('electron')
 const { autoUpdater } = require('electron-updater')
+const { execFile } = require('node:child_process')
 const { existsSync } = require('node:fs')
 const { mkdir, readFile, rename, rm, writeFile } = require('node:fs/promises')
 const { dirname, join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
 const BUILD = join(__dirname, '..', 'build')
+/** Where the AI tools keep their logs when moved from the default; people set these in their shell profile. */
+const LOG_PLACES = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME']
+/** The worker's environment: the app's own, plus LOG_PLACES from the login shell (filled in at start). */
+let workerEnv = process.env
 /** The window's first size; dragging its edges changes it, and the size it had when it last hid is kept. */
 const WINDOW_WIDTH = 400
 const WINDOW_HEIGHT = 640
@@ -97,7 +102,7 @@ const ASKS = {
 }
 
 function startWorker() {
-  worker = utilityProcess.fork(join(__dirname, 'worker-host.cjs'), [], { serviceName: 'League of Tokens worker' })
+  worker = utilityProcess.fork(join(__dirname, 'worker-host.cjs'), [], { serviceName: 'League of Tokens worker', env: workerEnv })
   worker.on('message', async (message) => {
     if (message.type === 'event') return popup?.webContents.send('plugin-event', message.event, message.payload)
     if (message.type === 'reply') {
@@ -304,6 +309,26 @@ function startUpdates() {
 
 if (!app.requestSingleInstanceLock()) app.quit()
 
+/**
+ * An app opened from the Dock, Finder or a desktop menu does not see variables set in a shell profile, so the
+ * log places come from the user's login shell, read once. Windows apps get the user's variables already.
+ */
+function shellLogPlaces() {
+  if (process.platform === 'win32' || !process.env.SHELL) return Promise.resolve({})
+  const script = LOG_PLACES.map((name) => 'printf "%s=%s\\0" ' + name + ' "$' + name + '"').join('; ')
+  return new Promise((resolve) => {
+    execFile(process.env.SHELL, ['-ilc', script], { timeout: 5000, encoding: 'utf8' }, (error, stdout) => {
+      if (error) return resolve({})
+      const found = {}
+      for (const pair of stdout.split('\0')) {
+        const [name, value] = [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]
+        if (LOG_PLACES.includes(name) && value && !process.env[name]) found[name] = value
+      }
+      resolve(found)
+    })
+  })
+}
+
 app.whenReady().then(async () => {
   if (IS_MAC) app.dock.hide()
   protocol.handle('atr', (request) => {
@@ -315,6 +340,7 @@ app.whenReady().then(async () => {
   })
   createTray()
   createPopup((await storage.get(WINDOW_SIZE_KEY)) ?? [WINDOW_WIDTH, WINDOW_HEIGHT])
+  workerEnv = { ...process.env, ...(await shellLogPlaces()) }
   startWorker()
   startUpdates()
 })
