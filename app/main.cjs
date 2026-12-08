@@ -46,11 +46,22 @@ function jsonStore(file) {
 
 const storage = jsonStore(join(app.getPath('userData'), 'storage.json'))
 const secretFile = jsonStore(join(app.getPath('userData'), 'secrets.json'))
-/** Secrets are encrypted with the OS key store (Keychain, DPAPI) before they reach the disk. */
+/**
+ * Secrets are encrypted with the OS key store (Keychain, DPAPI) before they reach the disk. One the OS key can no
+ * longer decrypt (its key was reset, as can happen on Windows) is dropped, so the app goes on signed out instead of
+ * failing every request; signing in again stores a new one.
+ */
 const secrets = {
   get: async (key) => {
     const stored = await secretFile.get(key)
-    return stored === null ? null : safeStorage.decryptString(Buffer.from(stored, 'base64'))
+    if (stored === null) return null
+    try {
+      return safeStorage.decryptString(Buffer.from(stored, 'base64'))
+    } catch (failure) {
+      console.warn('Dropping secret "' + key + '" that cannot be decrypted: ' + failure.message)
+      await secretFile.delete(key)
+      return null
+    }
   },
   set: (key, value) => secretFile.set(key, safeStorage.encryptString(value).toString('base64')),
   delete: (key) => secretFile.delete(key)
