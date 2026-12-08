@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -127,8 +126,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     menu.append(&MenuItem::with_id(app, "refresh", "Refresh usage", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "reset-size", "Reset window size", true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    let opens_at_login = app.autolaunch().is_enabled().unwrap_or(false);
-    menu.append(&CheckMenuItem::with_id(app, "login", "Open at login", true, opens_at_login, None::<&str>)?)?;
+    menu.append(&CheckMenuItem::with_id(app, "login", "Open at login", true, opens_at_login(app), None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?)?;
     Ok(menu)
 }
@@ -137,6 +135,28 @@ fn refresh_tray_menu(app: &AppHandle) {
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
         let _ = tray.set_menu(Some(menu));
     }
+}
+
+/// Open at login: a Run entry for this Windows user, the app's login item on macOS (the one the Electron versions
+/// registered too, so the setting carries over), and an autostart file on Linux.
+fn login_item(app: &AppHandle) -> Option<auto_launch::AutoLaunch> {
+    let program = std::env::current_exe().ok()?;
+    // An AppImage runs from a temporary mount, so autostart starts the AppImage file itself.
+    #[cfg(target_os = "linux")]
+    let program = app.env().appimage.unwrap_or(program);
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+    auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("League of Tokens")
+        .set_app_path(&program.to_string_lossy())
+        .set_macos_launch_mode(auto_launch::MacOSLaunchMode::SMAppService)
+        .set_windows_enable_mode(auto_launch::WindowsEnableMode::CurrentUser)
+        .build()
+        .ok()
+}
+
+fn opens_at_login(app: &AppHandle) -> bool {
+    login_item(app).and_then(|item| item.is_enabled().ok()).unwrap_or(false)
 }
 
 fn on_menu(app: &AppHandle, id: &str) {
@@ -149,8 +169,9 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "login" => {
-            let autolaunch = app.autolaunch();
-            let _ = if autolaunch.is_enabled().unwrap_or(false) { autolaunch.disable() } else { autolaunch.enable() };
+            if let Some(item) = login_item(app) {
+                let _ = if opens_at_login(app) { item.disable() } else { item.enable() };
+            }
         }
         "update" => install_update(app, true),
         // A downloaded update installs when the app quits.
@@ -356,7 +377,7 @@ fn install_if_forced(app: &AppHandle) {
 #[cfg(windows)]
 fn carry_over_login_item(app: &AppHandle) {
     let note = store::data_dir().join("open-at-login");
-    if note.exists() && app.autolaunch().enable().is_ok() {
+    if note.exists() && login_item(app).is_some_and(|item| item.enable().is_ok()) {
         let _ = std::fs::remove_file(note);
     }
 }
@@ -373,7 +394,6 @@ fn main() {
                 toggle_popup(app, None);
             }
         }))
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
