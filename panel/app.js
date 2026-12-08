@@ -1,0 +1,1456 @@
+// The League of Tokens panel: draws what the worker (src/worker.ts) reports and sends the person's
+// choices back with orca.plugin.request. The whole panel is redrawn from `state` on each change.
+import { FAMILIES, FAMILY_IDS, familyColor, familyDot, rankSplit, stackBar } from './families.js'
+import { createMap, usageColor, usageStep } from './map.js'
+import { LANGUAGES, matchLanguage, stringsFor } from './strings.js'
+
+/** The language Orca runs in, used while Settings says "System". */
+const SYSTEM_LANGUAGE = matchLanguage(orca.locale)
+let language = SYSTEM_LANGUAGE
+let t = stringsFor(language)
+/** A family's name; "other" is translated, the rest are brand names. */
+const familyLabel = (family) => (family === 'other' ? t.otherFamily : FAMILIES[family]?.label ?? family)
+const PREFS_KEY = 'panel-prefs'
+const DAY_MS = 24 * 60 * 60 * 1000
+/** Uploaded pictures are squares this many pixels wide, and the server takes at most 64 KB. */
+const AVATAR_SIZE = 128
+const AVATAR_MAX_BYTES = 64 * 1024
+const AVATAR_COLORS = ['#1e8e5a', '#c15f3c', '#a43f86', '#3e4fa8', '#9a4a21', '#5b6676']
+/** Ready-made pictures in panel/avatars/; picking one uploads it like a photo of your own. */
+const AVATAR_TEMPLATES = [
+  'knight', 'wizard', 'ninja', 'viking', 'archer', 'robot', 'pirate', 'king',
+  'fox', 'cat', 'shiba', 'panda', 'rabbit', 'penguin', 'raccoon', 'tiger'
+]
+/** Invite links open the server's invite page, which shows the code and how to join. */
+const INVITE_ORIGIN = 'https://leagueoftokens.kohanacloud.com/join/'
+const SITE_URL = 'https://leagueoftokens.kohanacloud.com/'
+/** The plugin's page on Orca's site, whose Open in Orca button shows it in Orca with its Update button. */
+const PLUGIN_PAGE = 'https://orca.dev/plugins/quddlr9015/ai-token-ranking'
+/** The desktop app's own updater (absent in Orca), from app/preload.cjs in the desktop app. */
+const desktopApp = orca.desktopApp ?? null
+const LEAGUE_ERRORS = ['no_league', 'league_full', 'too_many_leagues', 'bad_invite_code', 'bad_league_name', 'not_owner']
+
+const state = {
+  overview: null,
+  board: null,
+  boardError: null,
+  countryBoard: null,
+  selectedCountry: null,
+  /** The signed-in user's leagues, null until asked for; the board of the chosen one. */
+  leagues: null,
+  leagueBoard: null,
+  /** 'create' or 'join' while that window is open over the Ranking tab. */
+  leagueDialog: null,
+  /** What is typed in the league window, kept across redraws, and why the server refused it. */
+  leagueDraft: '',
+  leagueError: null,
+  confirmingLeave: false,
+  inviteCopied: false,
+  /** A day inside the shown period; null shows the current one. */
+  boardDate: null,
+  /** This month's worldwide board, which sets everyone's tier; undefined until asked for, null when it failed. */
+  season: undefined,
+  seasonError: null,
+  /** The user's last three saved seasons, newest first ({ season: "YYYY-MM", rank, participants }), null until asked for. */
+  pastMonths: null,
+  prefs: {
+    tab: 'usage', scope: 'people', period: 'month', family: 'all', country: 'all', league: null, mapLayer: 'usage',
+    countryMeasure: 'total', language: 'system',
+    /** 'system' follows Orca's or the system's appearance; 'light' and 'dark' keep that one. */
+    theme: 'system'
+  },
+  /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
+  avatars: {},
+  confirmingDelete: false,
+  /** Whether the profile picture window is open over the Usage tab. */
+  avatarPicker: false,
+  /** Whether the account window (username, sign-ins, sign out) is open over the Usage tab. */
+  accountPanel: false,
+  /** The username being typed in Settings, kept across redraws; null shows the account's. */
+  loginDraft: null,
+  loginError: null,
+  /** The login of the person whose card is open over the ranking, or null. */
+  player: null,
+  /** True while the season's tier table is open over the Usage tab. */
+  tierTable: false,
+  /** The name of the dropdown whose menu is open, or null. */
+  openDropdown: null,
+  actionError: null,
+  /** In the desktop app: the downloaded update, { version, required }, or null. */
+  appUpdate: null
+}
+/** Picture addresses already asked of the worker, so a failed one is not asked again on every redraw. */
+const requestedAvatars = new Set()
+/** Picture addresses drawn in the current redraw without the picture yet. */
+const wantedAvatars = new Set()
+/** What is being loaded now: 'leagues', 'months', or a board key. */
+const loading = new Set()
+
+const ICONS = {
+  ranking: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  github: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+}
+
+const icon = (name, size = 16) =>
+  '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>'
+
+const PROVIDER_NAMES = { github: 'GitHub', google: 'Google' }
+/** Google's "G" in its own colours, as its sign-in guidelines ask. */
+const GOOGLE_G = '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>' +
+  '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>' +
+  '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>' +
+  '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>'
+const providerIcon = (provider, size = 15) => (provider === 'google'
+  ? '<svg width="' + size + '" height="' + size + '" viewBox="0 0 48 48" aria-hidden="true">' + GOOGLE_G + '</svg>'
+  : icon('github', size))
+/** Same rule as the server: 3 to 39 letters, digits and hyphens, a letter or digit at each end. */
+/** The server's rule: 2 to 39 letters of any language, digits and hyphens, starting and ending with a letter or digit. */
+const LOGIN_PATTERN = /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}_-]| (?! )){0,37}[\p{L}\p{M}\p{N}]$/u
+
+/** Text from the worker or the server goes into the page only through this. */
+const esc = (value) =>
+  String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+
+// Token counts read as 12.3M / 4.5B in every language, as on the leaderboard and in Herdr.
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+const tokens = (value) => compact.format(value)
+const money = (value) => '$' + value.toLocaleString('en', { maximumFractionDigits: value >= 100 ? 0 : 2 })
+const count = (value) => value.toLocaleString(language)
+let relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
+const todayUtc = () => new Date().toISOString().slice(0, 10)
+const shiftDay = (day, days) => new Date(Date.parse(day + 'T00:00:00Z') + days * DAY_MS).toISOString().slice(0, 10)
+const shortDay = (day) =>
+  new Date(day + 'T00:00:00Z').toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const monthName = (day) =>
+  new Date(day + 'T00:00:00Z').toLocaleDateString(language, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const failureText = (failure) => (failure instanceof Error ? failure.message : String(failure))
+let regionNames = new Intl.DisplayNames([language], { type: 'region' })
+const countryName = (code) => regionNames.of(code) ?? code
+/** The flag emoji for an ISO 3166-1 alpha-2 code, from its two regional indicator letters. */
+const flag = (code) => String.fromCodePoint(...[...code].map((letter) => 0x1f1a5 + letter.charCodeAt(0)))
+
+function ago(ms) {
+  const seconds = Math.round((ms - Date.now()) / 1000)
+  if (seconds > -45) return t.justNow
+  if (seconds > -3600) return relative.format(Math.round(seconds / 60), 'minute')
+  if (seconds > -86400) return relative.format(Math.round(seconds / 3600), 'hour')
+  return relative.format(Math.round(seconds / 86400), 'day')
+}
+
+/** A flag after a login, for accounts that chose to show theirs. */
+const loginFlag = (country) => (country ? '<span class="login-flag" title="' + esc(countryName(country)) + '">' + flag(country) + '</span>' : '')
+
+/** The person's picture once the worker has fetched it, else their initial on a color picked from the login. */
+function avatar(login, size, url = null) {
+  const style = 'width:' + size + 'px;height:' + size + 'px'
+  const picture = url && state.avatars[url]
+  if (picture) return '<img class="avatar" style="' + style + '" src="' + esc(picture) + '" alt="">'
+  if (url) wantedAvatars.add(url)
+  let hash = 0
+  for (const char of login) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  const color = AVATAR_COLORS[hash % AVATAR_COLORS.length]
+  return '<span class="avatar" style="' + style + ';font-size:' + Math.round(size * 0.42) + 'px;background:' + color + '">' + esc(Array.from(login)[0] ?? '') + '</span>'
+}
+
+/** A button showing the current choice and, while open, its menu; a pick goes to pickOption under `name`. Options are [value, label] pairs. */
+function dropdown(name, label, options, selected) {
+  const open = state.openDropdown === name
+  const current = options.find(([value]) => value === selected) ?? options[0]
+  const menu = open
+    ? '<div class="dropdown-menu" role="listbox" aria-label="' + esc(label) + '">' + options.map(([value, text]) =>
+      '<button type="button" role="option" aria-selected="' + (value === selected) + '" data-action="dropdown-pick" data-value="' + esc(name + ':' + value) + '">' +
+      '<span class="dropdown-check">' + (value === selected ? icon('check', 13) : '') + '</span>' + esc(text) + '</button>').join('') + '</div>'
+    : ''
+  return '<div class="dropdown"><button type="button" class="select" data-action="dropdown" data-value="' + name + '" aria-haspopup="listbox" aria-expanded="' + open + '" aria-label="' + esc(label) + '">' +
+    '<span class="dropdown-text">' + esc(current[1]) + '</span>' + icon('down', 14) + '</button>' + menu + '</div>'
+}
+
+/** Options are [value, label] pairs; a third item set to true disables that option alone. */
+function segmented(name, options, selected, disabled = false) {
+  return '<div class="segmented" role="group">' + options.map(([value, label, off = false]) =>
+    '<button type="button" data-action="' + name + '" data-value="' + value + '" aria-pressed="' + (value === selected) + '"' + (disabled || off ? ' disabled' : '') + '>' + label + '</button>'
+  ).join('') + '</div>'
+}
+
+function notice(title, body, tone = '') {
+  return '<div class="notice ' + tone + '"><div class="title">' + esc(title) + '</div><div class="small">' + esc(body) + '</div></div>'
+}
+
+// ---- Tiers ----
+
+/**
+ * Tiers from lowest to highest, as in ranked games: a tier covers the top 'top' share of this month's worldwide board
+ * (Gold is the top half, Challenger the top 1%). Names are t.tierNames in this order; the emblems are panel/tiers/<id>.png.
+ * Each tier's colour is the CSS variable --tier-<id>, a darker shade in the light theme so its name stays readable.
+ */
+const TIERS = [
+  { id: 'iron', top: 1 }, { id: 'bronze', top: 0.88 }, { id: 'silver', top: 0.7 }, { id: 'gold', top: 0.5 }, { id: 'platinum', top: 0.35 },
+  { id: 'emerald', top: 0.22 }, { id: 'diamond', top: 0.12 }, { id: 'master', top: 0.06 }, { id: 'grandmaster', top: 0.03 }, { id: 'challenger', top: 0.01 }
+]
+const tierColor = (tier) => 'var(--tier-' + TIERS[tier].id + ')'
+/** The lowest place a tier reaches on a board of 'participants'; first place always reaches every tier. */
+const tierCutoff = (tier, participants) => Math.max(1, Math.floor(TIERS[tier].top * participants))
+const tierOf = (rank, participants) => TIERS.findLastIndex((_, tier) => rank <= tierCutoff(tier, participants))
+const DIAMOND = TIERS.findIndex((tier) => tier.id === 'diamond')
+
+/**
+ * A tier this season. With the season's token thresholds (Iron to Diamond, set from last season and fixed for this one),
+ * this month's tokens decide up to Diamond and the place on the board decides Master and above; a season without
+ * thresholds goes by place alone. No usage, no tier.
+ */
+function seasonTier(monthTokens, rank, season) {
+  if (!season.thresholds) return rank ? tierOf(rank, season.participants) : null
+  if (!(monthTokens > 0)) return null
+  const byTokens = season.thresholds.findLastIndex((minimum) => monthTokens >= minimum)
+  if (byTokens < DIAMOND || !rank) return byTokens
+  return Math.max(DIAMOND, tierOf(rank, season.participants))
+}
+const tierName = (tier) => t.tierNames[tier]
+
+/** A tier's emblem; null draws the unranked one. */
+function emblem(tier, size, className = '') {
+  const id = tier === null ? 'iron' : TIERS[tier].id
+  return '<img class="emblem' + (tier === null ? ' unranked' : '') + (className ? ' ' + className : '') + '" src="tiers/' + id + '.png" width="' + size + '" height="' + size + '" alt="">'
+}
+
+/** Someone's tier from this month's worldwide board, or null when that board does not list them. */
+function tierFor(login) {
+  const season = state.season
+  if (!season) return null
+  const line = login === state.overview.account?.login ? season.mine : season.entries.find((entry) => entry.login === login)
+  return line ? seasonTier(line.tokens, line.rank, season) : null
+}
+
+/** A small emblem and the tier name, or nothing without a tier. */
+function tierLabel(tier) {
+  if (tier === null) return ''
+  return '<span class="tier-label">' + emblem(tier, 14) + tierName(tier) + '</span>'
+}
+
+
+// ---- Record ----
+
+const rankText = (rank) => t.rank(count(rank))
+const monthLong = (day) => new Date(day + 'T00:00:00Z').toLocaleDateString(language, { month: 'long', timeZone: 'UTC' })
+const monthShort = (day) => new Date(day + 'T00:00:00Z').toLocaleDateString(language, { month: 'short', timeZone: 'UTC' })
+
+/** The profile: picture, name, the tiers of the last three saved seasons, and under the name the button that scans and uploads again. */
+function profileHeader(overview) {
+  const account = overview.account
+  const ownFlag = account.showFlag && account.shareCountry ? loginFlag(account.country) : ''
+  const seasons = (state.pastMonths ?? []).map((month) => {
+    // The server saves the tier a season ended on; seasons saved before it did go by place.
+    const past = month.tier ?? tierOf(month.rank, month.participants)
+    return '<span class="season">' + emblem(past, 16) + esc(monthShort(month.season + '-01')) + ' ' + tierName(past) + '</span>'
+  }).join('')
+  const standing = seasonStanding()
+  // The picture and the gear both open the account window, where the picture and the name are changed; an image dropped on the picture is uploaded.
+  const name = '<div class="p-name">' + esc(account.login) + ownFlag +
+    '<button class="icon-button p-account" data-action="account-panel" aria-label="' + esc(t.accountSettings) + '" title="' + esc(t.accountSettings) + '">' + icon('settings', 15) + '</button></div>'
+  return '<section class="profile">' + emblem(tierFor(account.login), 120, 'ghost') +
+    '<div class="p-row"><button class="avatar-edit avatar-drop" data-action="account-panel" title="' + esc(t.accountSettings) + '" aria-label="' + esc(t.accountSettings) + '">' +
+    avatar(account.login, 52, account.avatarUrl) + '</button>' +
+    '<div class="p-text">' + name + standing.line +
+    (seasons ? '<div class="seasons">' + seasons + '</div>' : '') + '</div></div>' + standing.progress + '</section>'
+}
+
+/**
+ * This month's tier for the profile: a line with the tier, the place and the share of the board at or above it, and a bar
+ * to the next tier, whose goal is the tokens of whoever holds that tier's lowest place when the board lists them, else that place.
+ */
+function seasonStanding() {
+  const season = state.season
+  const mine = season?.mine
+  const tier = mine ? seasonTier(mine.tokens, mine.rank, season) : null
+  // The tier line opens the season's tier table.
+  const open = ' data-action="tier-table" role="button" tabindex="0"'
+  if (tier === null || !mine.rank) return { line: '<div class="standing"' + open + '>' + emblem(null, 16) + '<span class="muted">' + t.unrankedTier + '</span></div>', progress: '' }
+  const share = Math.max(0.1, Math.round((mine.rank / season.participants) * 1000) / 10)
+  // Below Diamond a token threshold sets the tier, so the share of the board would only confuse it.
+  const shareText = season.thresholds && tier < DIAMOND ? '' : ' · ' + t.topShare(share)
+  const line = '<div class="standing"' + open + '>' + emblem(tier, 16) + '<b style="color:' + tierColor(tier) + '">' + tierName(tier) + '</b>' +
+    '<span class="muted">· ' + t.season(monthLong(todayUtc())) + ' <b class="num">' + rankText(mine.rank) + '</b>' + shareText + '</span>' + icon('right', 12) + '</div>'
+  if (tier === TIERS.length - 1) return { line, progress: '' }
+  const bar = (filled, goal, end) => '<div class="progress" style="--tier:' + tierColor(tier + 1) + ';--tier-dim:' + tierColor(tier) + '"><div class="progress-track"><i style="width:' + Math.min(1, filled) * 100 + '%"></i></div>' +
+    '<div class="progress-text"><span>' + goal + '</span><span class="num">' + end + '</span></div></div>'
+  // Below Diamond, the next tier is a number of tokens away.
+  if (season.thresholds && tier < DIAMOND) {
+    const from = season.thresholds[tier]
+    const to = season.thresholds[tier + 1]
+    return { line, progress: bar((mine.tokens - from) / (to - from), t.toNextTier('<b>' + tierName(tier + 1) + '</b>', tokens(to - mine.tokens)), t.tokensUnit(tokens(to))) }
+  }
+  const here = tierCutoff(tier, season.participants)
+  const target = tierCutoff(tier + 1, season.participants)
+  const filled = here === target ? 1 : (here - mine.rank + 1) / (here - target + 1)
+  const holder = season.entries.find((entry) => entry.rank === target)
+  const goal = holder ? t.toNextTier('<b>' + tierName(tier + 1) + '</b>', tokens(Math.max(0, holder.tokens - mine.tokens))) : t.toNextTierRank('<b>' + tierName(tier + 1) + '</b>', count(target))
+  return { line, progress: bar(filled, goal, rankText(target)) }
+}
+
+/** The season's tiers from the top: what each one takes, with the user's own tier marked. */
+function tierTable() {
+  const season = state.season
+  const mine = season?.mine
+  const own = mine ? seasonTier(mine.tokens, mine.rank, season) : null
+  const rule = (tier) => {
+    if (!season?.thresholds) return t.topShare(Math.round(TIERS[tier].top * 100))
+    if (tier > DIAMOND) return t.tierTopRule(Math.round(TIERS[tier].top * 100))
+    return tier === 0 ? t.tierIronRule : t.tierAtLeast(tokens(season.thresholds[tier]))
+  }
+  const rows = TIERS.map((_, tier) => tier).reverse().map((tier) =>
+    '<div class="tier-row' + (tier === own ? ' own' : '') + '" style="--tier:' + tierColor(tier) + '">' + emblem(tier, 30) +
+    '<span class="name" style="color:' + tierColor(tier) + '">' + tierName(tier) + '</span><span class="rule num">' + rule(tier) + '</span>' +
+    (tier === own ? '<span class="here">' + t.you + '</span>' : '') + '</div>').join('')
+  return '<div class="picker-backdrop"><div class="picker tier-table" role="dialog" aria-modal="true" aria-label="' + esc(t.tierTableTitle(monthLong(todayUtc()))) + '">' +
+    '<div class="picker-head">' + t.tierTableTitle(monthLong(todayUtc())) +
+    '<button class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
+    '<div class="tier-rows">' + rows + '</div><p class="muted small">' + (season?.thresholds ? t.thresholdNote : t.tierRule) + '</p></div></div>'
+}
+
+/** Before signing in: this month's tokens, and that signing in gives a tier. */
+function tierCard(overview) {
+  return '<section class="card"><h2 title="' + esc(t.tierRule) + '">' + t.season(monthLong(todayUtc())) + '<small>' + t.globalLeague + '</small></h2>' +
+    '<div class="tier">' + emblem(null, 44) + '<div><div class="tier-name muted">' + t.unrankedTier + '</div>' +
+    '<div class="tier-sub">' + t.tokensUnit('<span class="num">' + tokens(overview.month.tokens) + '</span>') + '</div></div></div>' +
+    '<p class="card-note">' + t.unrankedSignIn + '</p></section>'
+}
+
+/** Today, this week and this month: the cost large, the tokens under it. */
+/** Today, this week and this month, and for a signed-in account everything it has uploaded. */
+function figures(overview) {
+  const figure = (label, totals, title = '') => '<div' + (title ? ' title="' + esc(title) + '"' : '') + '><small>' + label + '</small><span class="num">' + money(totals.cost) + '</span>' +
+    '<small class="num">' + t.tokensUnit(tokens(totals.tokens)) + '</small></div>'
+  const lifetime = overview.account?.lifetime
+  const since = lifetime && new Date(lifetime.since + '-01T00:00:00Z').toLocaleDateString(language, { year: 'numeric', month: 'long', timeZone: 'UTC' })
+  return '<div class="sum-figures' + (lifetime ? ' four' : '') + '">' + figure(t.today, overview.today) + figure(t.thisWeek, overview.week) + figure(t.thisMonth, overview.month) +
+    (lifetime ? figure(t.lifetime, lifetime, t.lifetimeSince(since)) : '') + '</div>'
+}
+
+/**
+ * The last 30 days as one bar a day, split by AI maker; by cost, or by tokens while there is no price table.
+ * The total sits in the title line, and for people who use more than one maker the legend gives each one's share.
+ */
+function chartCard(overview) {
+  const days = overview.recent
+  const byCost = days.some((day) => Object.values(day.families).some((usage) => usage.cost > 0))
+  const measure = (usage) => (usage ? (byCost ? usage.cost : usage.tokens) : 0)
+  const sum = (day, field) => Object.values(day.families).reduce((total, usage) => total + usage[field], 0)
+  const peak = Math.max(1, ...days.map((day) => Object.values(day.families).reduce((total, usage) => total + measure(usage), 0)))
+  // The most used maker sits at the bottom of every bar, so the bars read alike.
+  const order = overview.mix.map((part) => part.family)
+  const bars = days.map((day) => {
+    const title = shortDay(day.day) + ' · ' + money(sum(day, 'cost')) + ' · ' + t.tokensUnit(tokens(sum(day, 'tokens')))
+    const segments = order.filter((family) => measure(day.families[family]) > 0)
+    if (segments.length === 0) return '<div class="bar empty" title="' + esc(title) + '"></div>'
+    return '<div class="bar" title="' + esc(title) + '">' + segments.map((family) =>
+      '<span style="height:' + (measure(day.families[family]) / peak) * 100 + '%;--c:' + familyColor(family) + '"></span>').join('') + '</div>'
+  }).join('')
+  const mixTotal = Math.max(1, overview.mix.reduce((total, part) => total + part.tokens, 0))
+  // One maker needs no legend.
+  const legend = order.length > 1
+    ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>'
+    : '<span></span>'
+  return '<section class="card chart-card">' + figures(overview) + '<h2>' + t.last30 +
+    '<span class="chart-total"><span class="num">' + money(overview.last30.cost) + '</span><small>' +
+    // Commits only mean something to people who code on GitHub, so only they see them.
+    (overview.account && signedInWithGitHub(overview.account)
+      ? t.last30Detail(tokens(overview.last30.tokens), count(overview.last30.commits))
+      : t.tokensUnit(tokens(overview.last30.tokens))) + '</small></span></h2>' +
+    '<div class="chart">' + bars + '</div>' +
+    '<div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div></section>'
+}
+
+/** The models used most over the last 30 days, a line each: name, share bar, tokens, cost and share. */
+function modelsCard(overview) {
+  const total = Math.max(1, overview.last30.tokens)
+  const rows = overview.topModels.map((model) => {
+    const share = (model.tokens / total) * 100
+    return '<div class="model-row"><strong title="' + esc(model.model) + '">' + esc(model.model) + '</strong>' +
+      '<div class="meter"><span style="width:' + share + '%;background:' + familyColor(model.family) + '"></span></div>' +
+      '<span class="num">' + tokens(model.tokens) + '</span><small class="num">' + money(model.cost) + '</small><small class="num">' + Math.round(share) + '%</small></div>'
+  }).join('')
+  return '<section class="card"><h2>' + t.topModels + '</h2>' + (rows || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
+}
+
+/** How much the user uses and on what, then where they stand this month. */
+function recordTab(overview) {
+  const usage = chartCard(overview) + modelsCard(overview)
+  if (!overview.account) return signInCard(overview) + usage + tierCard(overview)
+  const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
+  return profileHeader(overview) + error + usage
+}
+
+// ---- Ranking ----
+
+function signInCard(overview) {
+  if (overview.signIn && !overview.signIn.link) return codeCard(overview.signIn)
+  const buttons = overview.signInProviders.map((provider, index) =>
+    '<button class="button' + (index === 0 ? ' primary' : '') + '" data-action="signin" data-value="' + provider + '">' +
+    providerIcon(provider) + t.signInWith(PROVIDER_NAMES[provider]) + '</button>').join('')
+  return '<div class="notice"><div class="title">' + t.joinTitle + '</div><div class="small muted">' + t.joinBody + '</div>' +
+    '<div class="actions">' + buttons + '</div><div class="small muted scope-note">' + icon('lock', 12) + t.signInScope + '</div></div>'
+}
+
+/** The code to enter at GitHub or Google while a sign-in waits. */
+function codeCard(signIn) {
+  const name = PROVIDER_NAMES[signIn.provider]
+  return '<div class="notice"><div class="title">' + t.codeOn(name) + '</div><div class="code">' + esc(signIn.userCode) + '</div>' +
+    '<div class="muted small">' + esc(signIn.url) + '</div>' +
+    '<div class="actions"><button class="button primary" data-action="open-signin">' + providerIcon(signIn.provider) + t.openSite(name) + '</button>' +
+    '<button class="button ghost" data-action="cancel-signin">' + t.cancel + '</button>' +
+    '<span class="muted small">' + t.waiting + '</span></div></div>'
+}
+
+/** Asks an account whose username the server made up to pick one; Settings has the field itself. */
+function loginPrompt(overview) {
+  const account = overview.account
+  if (account?.loginSource !== 'generated' || state.accountPanel) return ''
+  return '<div class="notice accent"><div class="title">' + t.loginPromptTitle + '</div><div class="small">' + esc(t.loginPromptBody(account.login)) + '</div>' +
+    '<div class="actions"><button class="button primary" data-action="choose-login">' + t.chooseLogin + '</button></div></div>'
+}
+
+/** Accounts from before Google sign-in have no identities listed and signed in with GitHub. */
+const signedInWithGitHub = (account) => account.identities.length === 0 || account.identities.some((identity) => identity.provider === 'github')
+
+function periodLabel(board) {
+  if (board.periodTo >= todayUtc()) return { day: t.currentDay, week: t.currentWeek, month: t.currentMonth }[state.prefs.period]
+  if (state.prefs.period === 'day') return shortDay(board.periodFrom)
+  if (state.prefs.period === 'month') return monthName(board.periodFrom)
+  return shortDay(board.periodFrom) + ' – ' + shortDay(board.periodTo)
+}
+
+function meCard(overview, board) {
+  const mine = board.mine
+  const login = overview.account.login
+  let detail = t.noUsageThisPeriod
+  let gap = ''
+  // Usage can be unranked, as on a country's board for someone not showing their flag.
+  if (mine && mine.tokens > 0) detail = t.tokensUnit(tokens(mine.tokens)) + ', ' + money(mine.cost)
+  if (mine && mine.rank) {
+    // The people just above and below on the board shown, as far as its top 100 reach.
+    const difference = (value) => t.tokensUnit(tokens(value))
+    const amount = (entry) => entry.tokens
+    const above = board.entries.find((entry) => entry.rank === mine.rank - 1)
+    const below = board.entries.find((entry) => entry.rank === mine.rank + 1)
+    const lines = []
+    if (mine.rank === 1) lines.push('<span style="color:var(--accent)">' + t.leading + '</span>')
+    else if (above) lines.push(t.toPass(esc(above.login), difference(Math.max(0, amount(above) - amount(mine)))))
+    if (below) lines.push('<span class="muted">' + t.aheadOf(esc(below.login), difference(Math.max(0, amount(mine) - amount(below)))) + '</span>')
+    gap = lines.map((line) => '<div class="gap num">' + line + '</div>').join('')
+  }
+  const place = mine && mine.rank
+    ? '<div class="big num">#' + mine.rank + '</div><div class="of">' + t.of(count(board.participants)) + '</div><div class="jump">' + t.jumpToMe + ' ' + icon('down', 12) + '</div>'
+    : '<div class="of">' + t.unranked + '</div>'
+  const ownFlag = overview.account.showFlag && overview.account.shareCountry ? loginFlag(overview.account.country) : ''
+  // With a place on the board, the card takes you to your row.
+  const jump = mine && mine.rank ? ' data-action="jump-me" role="button" tabindex="0"' : ''
+  return '<div class="me"' + jump + '>' + avatar(login, 40, overview.account.avatarUrl) + '<div class="who"><div class="login">' + esc(login) + ownFlag + '</div><div class="detail num">' + detail + '</div>' + gap + '</div>' +
+    '<div class="place">' + place + '</div></div>'
+}
+
+/** First, second and third place: a gold, silver or bronze trophy with the place written large on its cup. */
+function trophy(rank) {
+  return '<span class="trophy" role="img" aria-label="' + rank + '"><img src="trophies/' + ['gold', 'silver', 'bronze'][rank - 1] + '.png" alt="">' +
+    '<b class="num">' + rank + '</b></span>'
+}
+
+function change(entry) {
+  if (entry.previousRank === null) return '<span class="change new">' + t.newEntry + '</span>'
+  const moved = entry.previousRank - entry.rank
+  if (moved > 0) return '<span class="change up">▲' + moved + '</span>'
+  if (moved < 0) return '<span class="change down">▼' + -moved + '</span>'
+  return ''
+}
+
+/** One row of a ranking: place, person with tier and movement, the ranked amount and the estimated cost. */
+function rankRow(entry, me, amount) {
+  const movement = 'previousRank' in entry ? change(entry) : ''
+  const place = entry.rank && entry.rank <= 3 ? trophy(entry.rank) : (entry.rank ?? '–')
+  return '<div class="trow' + (entry.login === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
+    '<span class="who">' + avatar(entry.login, 28, entry.avatarUrl) + '<span class="who-text"><strong>' + esc(entry.login) + loginFlag(entry.country) +
+    (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
+    '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
+    '<span class="val num">' + amount + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
+}
+
+/** Makes a row open that person's card. */
+const playerAction = (entry) => ' data-action="player" data-value="' + esc(entry.login) + '" role="button" tabindex="0"'
+
+/** The board line of someone on the board shown, worldwide or the league's. */
+function playerEntry(login) {
+  const board = state.prefs.scope === 'leagues' ? state.leagueBoard : state.board
+  const entry = board?.entries.find((line) => line.login === login)
+  return entry ? { entry, board } : null
+}
+
+/** A small card for someone on a board: picture, name, tier, this period's place and usage, and their GitHub profile when they signed in with GitHub. */
+function playerCard({ entry, board }) {
+  const tier = tierFor(entry.login)
+  const github = entry.github
+    ? '<button class="button primary" data-action="open-github" data-value="' + esc(entry.github) + '">' + icon('github', 15) + t.githubProfile + '<span class="handle">@' + esc(entry.github) + '</span></button>'
+    : ''
+  const stat = (label, value) => '<div><span class="muted small">' + label + '</span><b class="num">' + value + '</b></div>'
+  return '<div class="picker-backdrop"><div class="picker player-card" role="dialog" aria-modal="true" aria-label="' + esc(entry.login) + '">' +
+    '<button class="icon-button close" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button>' +
+    avatar(entry.login, 72, entry.avatarUrl) +
+    '<div class="name">' + esc(entry.login) + loginFlag(entry.country) + '</div>' + tierLabel(tier) +
+    '<div class="player-stats">' + stat(esc(periodLabel(board)), rankText(entry.rank)) + stat(t.tokens, tokens(entry.tokens)) + stat(t.cost, money(entry.cost)) + '</div>' +
+    github + '</div></div>'
+}
+
+/** The board's rows; someone placed below what the board lists gets their own row pinned under it. */
+function rankTable(board, me) {
+  const account = state.overview.account
+  const mine = board.mine
+  let pinned = ''
+  if (account && mine?.rank && !board.entries.some((entry) => entry.login === me)) {
+    const country = account.showFlag && account.shareCountry ? account.country : null
+    const own = { rank: mine.rank, login: me, country, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
+    pinned = '<div class="trow skipped">⋯</div><div class="pinned">' + rankRow(own, me, tokens(own.tokens)) + '</div>'
+  }
+  return '<div class="rank-table"><div class="thead"><span>#</span><span>' + t.colPlayer + '</span><span>' + t.tokens + '</span>' +
+    '<span>' + t.cost + '</span></div>' + board.entries.map((entry) => rankRow(entry, me, tokens(entry.tokens))).join('') + pinned + '</div>'
+}
+
+
+/** The AI a country uses most, with its share of the country's tokens as a whole percent. */
+function leaderOf(entry) {
+  const top = rankSplit(entry.families)[0]
+  return top ? { family: top.family, label: familyLabel(top.family), share: Math.round(top.share * 100) } : null
+}
+
+/** The card under the map for the selected country, or for one the board does not list. */
+function countryDetail(countryBoard, code) {
+  const entry = countryBoard?.countries.find((item) => item.country === code)
+  const place = countryBoard && rankedCountries(countryBoard).find((item) => item.country === code)?.rank
+  const head = '<div class="detail-head"><span class="flag big" aria-hidden="true">' + flag(code) + '</span><div class="who"><div class="name">' + esc(countryName(code)) + '</div>' +
+    (entry ? '<div class="muted small num">#' + place + ' · ' + t.members(count(entry.members)) + '</div>' : '') + '</div>' +
+    '<button class="icon-button" data-action="country" data-value="' + code + '" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>'
+  if (!entry) return '<div class="detail-card">' + head + '<div class="muted small">' + t.countryNoData(countryBoard?.minMembers ?? 3) + '</div></div>'
+  const listedTotal = Math.max(1, countryBoard.countries.reduce((sum, item) => sum + item.tokens, 0))
+  const parts = rankSplit(entry.families)
+  const lines = parts.map((part) =>
+    '<div class="mix-line">' + familyDot(part.family) + '<span class="name">' + familyLabel(part.family) + '</span>' +
+    '<span class="tokens num">' + tokens(part.tokens) + '</span><span class="cost num">' + money(part.cost) + '</span>' +
+    '<span class="share num">' + Math.round(part.share * 100) + '%</span></div>').join('')
+  return '<div class="detail-card">' + head +
+    '<div class="stats"><div><div class="label">' + t.tokens + '</div><div class="value num">' + tokens(entry.tokens) + '</div></div>' +
+    '<div><div class="label">' + t.cost + '</div><div class="value num">' + money(entry.cost) + '</div></div>' +
+    '<div><div class="label">' + t.perMember + '</div><div class="value num">' + tokens(entry.tokens / entry.members) + '</div></div></div>' +
+    stackBar(parts, 'split big') + '<div class="mix">' + lines + '</div>' +
+    '<div class="muted small">' + t.shareOfListed(Math.round((entry.tokens / listedTotal) * 100)) + '</div>' +
+    '<button class="button" data-action="country-ranking" data-value="' + code + '">' + icon('ranking', 14) + t.seeCountryRanking + '</button></div>'
+}
+
+function countryRows(countryBoard, mine) {
+  if (countryBoard.countries.length === 0) return '<div class="empty-text">' + t.countriesEmpty(countryBoard.minMembers) + '</div>'
+  const ranked = rankedCountries(countryBoard)
+  const peak = ranked[0].tokens
+  return '<div class="rows">' + ranked.map((entry) => {
+    const leader = leaderOf(entry)
+    const classes = 'row country' + (entry.country === mine ? ' mine' : '') + (entry.country === state.selectedCountry ? ' selected' : '')
+    return '<div class="' + classes + '" data-action="country" data-value="' + entry.country + '"><span class="place num">' + entry.rank + '</span>' +
+      '<span class="flag" aria-hidden="true">' + flag(entry.country) + '</span>' +
+      '<div class="who"><div class="line"><span class="login">' + esc(countryName(entry.country)) +
+      (entry.country === mine ? '<span class="you">' + t.yourCountry + '</span>' : '') + '</span>' +
+      '<span class="amount num">' + tokens(entry.tokens) + entry.unit + '</span></div>' +
+      '<div class="meter"><span style="width:' + (entry.tokens / peak) * 100 + '%;background:' + usageColor(usageStep(entry.tokens, peak)) + '"></span></div>' +
+      '<div class="line muted small"><span>' + t.members(count(entry.members)) + (leader ? ' · ' + familyDot(leader.family) + t.mostUsed(leader.label, leader.share) : '') + '</span>' +
+      '<span class="num">' + money(entry.cost) + entry.unit + '</span></div></div></div>'
+  }).join('') + '</div>'
+}
+
+/**
+ * The countries as ranked now: by their total, or by the average of their members, ranked again.
+ * Per member, `tokens` and `cost` are each member's share and `unit` names that; the AI split stays as shares of the total.
+ */
+function rankedCountries(countryBoard) {
+  if (state.prefs.countryMeasure !== 'perMember') return countryBoard.countries.map((entry) => ({ ...entry, unit: '' }))
+  return countryBoard.countries
+    .map((entry) => ({ ...entry, tokens: entry.tokens / entry.members, cost: entry.cost / entry.members, unit: t.perMemberUnit }))
+    .sort((a, b) => b.tokens - a.tokens || a.country.localeCompare(b.country))
+    .map((entry, index) => ({ ...entry, rank: index + 1 }))
+}
+
+function countriesView(overview) {
+  const { countryBoard, prefs } = state
+  const atCurrent = !countryBoard || countryBoard.periodTo >= todayUtc()
+  const parts = ['<div class="controls bare"><div class="line">' +
+    '<div class="period"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (countryBoard ? '' : ' disabled') + '>' + icon('left', 15) + '</button>' +
+    '<span class="label">' + (countryBoard ? periodLabel(countryBoard) : '…') + '</span>' +
+    '<button class="icon-button" data-action="next" aria-label="' + t.next + '"' + (atCurrent ? ' disabled' : '') + '>' + icon('right', 15) + '</button></div>' +
+    segmented('period', [['day', t.day], ['week', t.week], ['month', t.month]], prefs.period) + '</div>' +
+    '<div class="line">' + segmented('country-measure', [['total', t.countryTotal], ['perMember', t.perMember]], prefs.countryMeasure) + '</div></div>']
+  // The map shows even before totals arrive, in plain grey.
+  parts.push('<div id="map-slot"></div>')
+  if (state.selectedCountry) parts.push(countryDetail(countryBoard, state.selectedCountry))
+  if (state.boardError) parts.push(notice(t.boardFailed, state.boardError, 'error'))
+  if (countryBoard) parts.push('<section>' + countryRows(countryBoard, overview.account?.country) + '</section>', '<div class="muted small note">' + t.countriesRule(countryBoard.minMembers) + '</div>')
+  return parts.join('')
+}
+
+function rankingTab(overview) {
+  const scope = segmented('scope', [['people', t.people], ['countries', t.countries], ['leagues', t.leagues]], state.prefs.scope)
+  if (state.prefs.scope === 'countries') return '<div class="scope">' + scope + '</div>' + countriesView(overview)
+  if (state.prefs.scope === 'leagues') return '<div class="scope">' + scope + '</div>' + leaguesView(overview)
+  const { board, prefs } = state
+  const parts = ['<div class="scope">' + scope + '</div>']
+  if (!overview.account) parts.push(signInCard(overview))
+  else if (board) parts.push('<section>' + meCard(overview, board) + '</section>')
+
+  // Countries come with the board; a saved country with no one on this board still shows as chosen.
+  const boardCountries = board?.countries ?? []
+  const regions = [['all', '🌐 ' + t.worldwide],
+    ...boardCountries.map((entry) => [entry.country, flag(entry.country) + ' ' + countryName(entry.country) + ' · ' + count(entry.participants)])]
+  if (prefs.country !== 'all' && !boardCountries.some((entry) => entry.country === prefs.country)) {
+    regions.push([prefs.country, flag(prefs.country) + ' ' + countryName(prefs.country)])
+  }
+  let countryNote = ''
+  if (prefs.country !== 'all') {
+    const account = overview.account
+    const join = account && !(account.showFlag && account.shareCountry) ? ' ' + t.countryBoardJoin(t.showFlag) : ''
+    countryNote = '<div class="muted small">' + t.countryBoardNote + join + '</div>'
+  }
+  parts.push(boardSection(board, familyDropdown() + dropdown('country', t.countryLabel, regions, prefs.country), countryNote))
+  if (state.boardError) parts.push(notice(t.boardFailed, state.boardError, 'error'))
+  return parts.join('')
+}
+
+function familyDropdown() {
+  const families = [['all', t.allAis], ...FAMILY_IDS.map((family) => [family, familyLabel(family)])]
+  return dropdown('family', 'AI', families, state.prefs.family)
+}
+
+/** A board with its filters, period controls and rows. */
+function boardSection(board, filters, note) {
+  const { prefs } = state
+  const atCurrent = !board || board.periodTo >= todayUtc()
+  const boardParts = ['<div class="controls"><div class="filters">' + filters + '</div>' +
+    '<div class="line">' + segmented('period', [['day', t.day], ['week', t.week], ['month', t.month]], prefs.period) + '</div>' +
+    '<div class="line"><div class="period"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (board ? '' : ' disabled') + '>' + icon('left', 15) + '</button>' +
+    '<span class="label">' + (board ? periodLabel(board) : '…') + '</span>' +
+    '<button class="icon-button" data-action="next" aria-label="' + t.next + '"' + (atCurrent ? ' disabled' : '') + '>' + icon('right', 15) + '</button>' +
+    (board ? '<span class="count num">' + t.ranked(count(board.participants)) + '</span>' : '') + '</div></div>' + note + '</div>']
+
+  if (board) {
+    const me = state.overview.account?.login
+    if (board.entries.length === 0) boardParts.push('<div class="empty-text">' + t.emptyBoard + '</div>')
+    else boardParts.push(rankTable(board, me))
+  }
+  return '<section class="board">' + boardParts.join('') + '</section>'
+}
+
+const currentLeague = () => state.leagues?.find((league) => league.id === state.prefs.league) ?? state.leagues?.[0] ?? null
+const shownCode = (league) => league.inviteCode.slice(0, 4) + '-' + league.inviteCode.slice(4)
+
+/** The leagues tab: an invitation to make or join one, or the chosen league with its invite and board. */
+function leaguesView(overview) {
+  if (!overview.account) return signInCard(overview)
+  const error = state.boardError ? notice(t.boardFailed, state.boardError, 'error') : ''
+  if (!state.leagues) return error || '<div class="empty-text">…</div>'
+  const league = currentLeague()
+  if (!league) {
+    return '<section class="stack"><div class="title">' + t.leaguesTitle + '</div><div class="muted small">' + t.leaguesIntro + '</div>' +
+      '<div class="avatar-buttons"><button class="button primary" data-action="league-dialog" data-value="create">' + t.leagueCreate + '</button>' +
+      '<button class="button" data-action="league-dialog" data-value="join">' + t.leagueJoin + '</button></div></section>' + error
+  }
+  const choices = state.leagues.map((item) => [String(item.id), item.name + ' · ' + t.leagueMembers(count(item.members))])
+  const iconButton = (action, value, name, label) =>
+    '<button class="icon-button" data-action="' + action + '"' + (value ? ' data-value="' + value + '"' : '') + ' aria-label="' + label + '" title="' + label + '">' + icon(name, 16) + '</button>'
+  const parts = ['<div class="league-head"><div class="league-pick">' + dropdown('league', t.leagues, choices, String(league.id)) +
+    iconButton('league-copy', '', state.inviteCopied ? 'check' : 'link', t.leagueCopyLink) +
+    iconButton('league-dialog', 'settings', 'settings', t.leagueSettings) +
+    iconButton('league-dialog', 'create', 'plus', t.leagueAdd) + '</div>' +
+    '<div class="muted small">' + (state.inviteCopied ? t.leagueCopied : t.leagueInvite + ' <span class="num">' + shownCode(league) + '</span>') + '</div></div>']
+  const board = state.leagueBoard
+  if (board) parts.push('<section>' + meCard(overview, board) + '</section>')
+  parts.push(boardSection(board, familyDropdown(), ''))
+  parts.push(error)
+  return parts.join('')
+}
+
+/** The window over the Ranking tab for making a league, joining one with a code, or a league's settings. */
+function leagueDialog() {
+  if (state.leagueDialog === 'settings') return leagueSettings(currentLeague())
+  const creating = state.leagueDialog === 'create'
+  const hint = state.leagueError
+    ? '<div class="small error-text">' + esc(state.leagueError) + '</div>'
+    : '<div class="muted small">' + (creating ? t.leagueCreateHint : t.leagueJoinHint + ' ' + t.leagueVisibility) + '</div>'
+  return '<div class="picker-backdrop"><form class="picker" data-form="league" role="dialog" aria-modal="true" aria-label="' + t.leaguesTitle + '">' +
+    '<div class="picker-head">' + segmented('league-dialog', [['create', t.leagueCreate], ['join', t.leagueJoin]], state.leagueDialog) +
+    '<button type="button" class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
+    '<input id="league-input" class="input" name="value" value="' + esc(state.leagueDraft) + '" maxlength="' + (creating ? 40 : 200) + '"' +
+    ' placeholder="' + (creating ? t.leagueNamePlaceholder : t.leagueCodePlaceholder) + '" autocomplete="off" spellcheck="false" data-input="league">' +
+    hint + '<button class="button primary" type="submit">' + (creating ? t.leagueCreate : t.leagueJoin) + '</button></form></div>'
+}
+
+/** A league's settings: its owner renames or deletes it, a member leaves it. */
+function leagueSettings(league) {
+  const leaveLabel = league.owner ? t.leagueDelete : t.leagueLeave
+  const rename = league.owner
+    ? '<label class="title small" for="league-input">' + t.leagueNamePlaceholder + '</label>' +
+      '<div class="league-pick"><input id="league-input" class="input" name="value" value="' + esc(state.leagueDraft) + '" maxlength="40" autocomplete="off" spellcheck="false" data-input="league">' +
+      '<button class="button" type="submit"' + (state.leagueDraft.trim() === league.name ? ' disabled' : '') + ' data-league-save>' + t.save + '</button></div>' +
+      (state.leagueError ? '<div class="small error-text">' + esc(state.leagueError) + '</div>' : '')
+    : '<div class="title">' + esc(league.name) + '</div>'
+  const leave = state.confirmingLeave
+    ? '<div class="small">' + (league.owner ? t.leagueDeleteConfirm : t.leagueLeaveConfirm)(esc(league.name)) + '</div>' +
+      '<div class="danger-row"><button type="button" class="button ghost" data-action="league-leave-cancel">' + t.cancel + '</button>' +
+      '<button type="button" class="button danger solid" data-action="league-leave-confirm">' + leaveLabel + '</button></div>'
+    : '<div class="danger-row"><button type="button" class="button ghost danger" data-action="league-leave">' + leaveLabel + '</button></div>'
+  return '<div class="picker-backdrop"><form class="picker" data-form="league" role="dialog" aria-modal="true" aria-label="' + t.leagueSettings + '">' +
+    '<div class="picker-head">' + t.leagueSettings +
+    '<button type="button" class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
+    rename + '<div class="muted small">' + t.leagueMembers(count(league.members)) + ' · ' + t.leagueInvite + ' <span class="num">' + shownCode(league) + '</span></div>' +
+    '<div class="muted small">' + t.leagueVisibility + '</div>' +
+    '<div class="picker-divider"></div>' + leave + '</form></div>'
+}
+
+// ---- Settings ----
+
+function setting(action, title, detail, checked, disabled = false) {
+  return '<div class="setting' + (disabled ? ' disabled' : '') + '"><div class="text"><div class="title">' + title + '</div><div class="detail">' + detail + '</div></div>' +
+    '<button class="switch" role="switch" aria-checked="' + checked + '" aria-label="' + esc(title) + '" data-action="' + action + '"' + (disabled ? ' disabled' : '') + '></button></div>'
+}
+
+function languageSetting() {
+  const systemName = LANGUAGES.find(([code]) => code === SYSTEM_LANGUAGE)[1]
+  const options = [['system', t.languageSystem(systemName)], ...LANGUAGES]
+  return '<div class="setting"><div class="text"><div class="title">' + t.language + '</div></div>' +
+    dropdown('language', t.language, options, state.prefs.language) + '</div>'
+}
+
+function themeSetting() {
+  return '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
+    segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>'
+}
+
+/** A chosen theme is set on the page; without one, the stylesheet follows the 'dark' class Orca or the app sets. */
+function applyTheme() {
+  if (state.prefs.theme === 'system') delete document.documentElement.dataset.theme
+  else document.documentElement.dataset.theme = state.prefs.theme
+}
+
+/** The username field in the account window. */
+function loginForm(account) {
+  const draft = state.loginDraft ?? account.login
+  return '<form class="login-form' + (account.loginSource === 'generated' ? ' needed' : '') + '" data-form="login">' +
+    '<label class="title" for="login-input">' + t.loginTitle + '</label>' +
+    '<div class="line"><input id="login-input" class="input" name="login" value="' + esc(draft) + '" maxlength="39" autocomplete="off" spellcheck="false" data-input="login">' +
+    '<button class="button primary" type="submit"' + (draft === account.login ? ' disabled' : '') + '>' + t.save + '</button></div>' +
+    '<div class="small ' + (state.loginError ? 'error-text' : 'muted') + '" data-login-hint>' + esc(state.loginError ?? t.loginHint) + '</div></form>'
+}
+
+/** The top of the account window: the picture, which opens the picture window, the last upload, and the username field. */
+function profileCard(overview) {
+  const account = overview.account
+  return '<section class="stack"><div class="account">' +
+    '<button class="avatar-edit avatar-drop" data-action="avatar-picker" title="' + esc(t.avatarTitle + ' · ' + t.avatarDrop) + '" aria-label="' + esc(t.avatarTitle) + '">' +
+    avatar(account.login, 56, account.avatarUrl) + '<span class="avatar-edit-badge">' + icon('pencil', 11) + '</span></button>' +
+    '<div><div class="login">' + esc(account.login) + '</div>' +
+    '<div class="muted small">' + (overview.uploadedAt ? t.lastUpload(ago(overview.uploadedAt)) : t.notUploaded) + '</div></div></div>' +
+    loginForm(account) + '</section>'
+}
+
+/**
+ * The picture window: one grid with uploading your own first, then your sign-in picture (GitHub's when linked, else
+ * Google's) and the ready-made characters. Picking one or clicking outside closes it.
+ */
+function avatarPicker() {
+  const account = state.overview.account
+  const pictureFrom = signedInWithGitHub(account) ? 'github' : 'google'
+  const signInPicture = account.githubAvatarUrl
+    ? '<button class="avatar-tile' + (account.avatarChoice === 'github' ? ' chosen' : '') + '" data-action="avatar-choice" data-value="github" title="' + esc(t.avatarFrom(PROVIDER_NAMES[pictureFrom])) + '" aria-label="' + esc(t.avatarFrom(PROVIDER_NAMES[pictureFrom])) + '">' +
+      avatar(account.login, 48, account.githubAvatarUrl) + '<span class="avatar-tile-badge">' + providerIcon(pictureFrom, 11) + '</span></button>'
+    : ''
+  return '<div class="picker-backdrop"><div class="picker" role="dialog" aria-modal="true" aria-label="' + esc(t.avatarTitle) + '">' +
+    '<div class="picker-head">' + t.avatarTitle +
+    '<button class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
+    '<div class="avatar-templates">' +
+    '<label class="avatar-tile upload avatar-drop" title="' + esc(t.avatarChoose + ' · ' + t.avatarDrop) + '" aria-label="' + esc(t.avatarChoose) + '">' + icon('plus', 20) +
+    '<input type="file" accept="image/png,image/jpeg,image/webp" data-change="avatar-file" hidden></label>' +
+    signInPicture +
+    AVATAR_TEMPLATES.map((name) => '<button class="avatar-tile" data-action="avatar-template" data-value="' + name + '"><img src="avatars/' + name + '.jpg" alt=""></button>').join('') +
+    '</div><div class="muted small">' + t.avatarHint + '</div></div></div>'
+}
+
+/** The account window over the Usage tab: the username, the sign-ins, and signing out or deleting the account. */
+function accountPanel(overview) {
+  const deleteButtons = state.confirmingDelete
+    ? '<div class="small">' + t.deleteWarning + '</div><div class="buttons"><button class="button danger solid" data-action="delete-confirm">' + t.confirmDelete + '</button>' +
+      '<button class="button ghost" data-action="delete-cancel">' + t.cancel + '</button></div>'
+    : '<div class="buttons"><button class="button" data-action="signout">' + t.signOut + '</button><button class="button danger" data-action="delete">' + t.deleteData + '</button></div>'
+  return '<div class="picker-backdrop"><div class="picker account-panel" role="dialog" aria-modal="true" aria-label="' + esc(t.accountSettings) + '">' +
+    '<div class="picker-head">' + t.accountSettings +
+    '<button class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
+    profileCard(overview) + connectionsCard(overview) + '<div class="picker-divider"></div>' + deleteButtons + '</div></div>'
+}
+
+/** The window open over the current tab, if any. */
+function overlay() {
+  if (state.avatarPicker && state.prefs.tab === 'usage' && state.overview.account) return avatarPicker()
+  if (state.accountPanel && state.prefs.tab === 'usage' && state.overview.account) return accountPanel(state.overview)
+  if (state.tierTable && state.prefs.tab === 'usage') return tierTable()
+  if (state.leagueDialog && state.prefs.tab === 'ranking') return leagueDialog()
+  const player = state.player && state.prefs.tab === 'ranking' ? playerEntry(state.player) : null
+  if (player) return playerCard(player)
+  return ''
+}
+
+/** The sign-ins that open this account, with buttons to add the missing ones and remove extra ones. */
+function connectionsCard(overview) {
+  const { identities } = overview.account
+  // Servers from before Google sign-in do not list them.
+  if (identities.length === 0) return ''
+  const rows = identities.map((identity) =>
+    '<div class="identity">' + providerIcon(identity.provider, 18) +
+    '<div class="text"><div class="title">' + PROVIDER_NAMES[identity.provider] + '</div><div class="detail">' + esc(identity.name ?? '') + '</div></div>' +
+    (identities.length > 1
+      ? '<button class="button ghost" data-action="remove-identity" data-value="' + identity.provider + '/' + esc(identity.subject) + '">' + t.disconnect + '</button>'
+      : '') + '</div>').join('')
+  const linked = new Set(identities.map((identity) => identity.provider))
+  // While a code is shown, its card stands in for the buttons.
+  const missing = overview.signIn ? [] : overview.signInProviders.filter((provider) => !linked.has(provider))
+  const connect = missing.length === 0 ? '' : '<div class="buttons">' + missing.map((provider) =>
+    '<button class="button" data-action="link" data-value="' + provider + '">' + providerIcon(provider) + t.connect(PROVIDER_NAMES[provider]) + '</button>').join('') + '</div>'
+  const merge = overview.pendingMerge
+    ? '<div class="notice accent"><div class="title">' + esc(t.mergeTitle(overview.pendingMerge.login)) + '</div><div class="small">' + esc(t.mergeBody(overview.pendingMerge.login)) + '</div>' +
+      '<div class="actions"><button class="button primary" data-action="merge-confirm">' + t.mergeConfirm + '</button>' +
+      '<button class="button ghost" data-action="merge-cancel">' + t.cancel + '</button></div></div>'
+    : ''
+  const code = overview.signIn?.link ? codeCard(overview.signIn) : ''
+  return '<section class="stack"><div><div class="section-head"><span class="title">' + t.connections + '</span></div><div class="muted small">' + t.connectionsDetail + '</div></div>' +
+    '<div class="identities">' + rows + '</div>' + connect + code + merge + '</section>'
+}
+
+const groupTitle = (title) => '<h2 class="group-title">' + title + '</h2>'
+
+function settingsTab(overview) {
+  const account = overview.account
+  const appGroup = groupTitle(t.groupApp) + '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + themeSetting() + languageSetting() + '</section>'
+  if (!account) return signInCard(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+  return groupTitle(t.groupVisibility) + '<section class="stack">' +
+    setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
+    (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
+    setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
+    setting('toggle-flag', t.showFlag, t.showFlagDetail, account.showFlag && account.shareCountry, !account.shareCountry) + '</section>' +
+    appGroup + notice(t.privacyTitle, t.privacy)
+}
+
+// ---- World map ----
+
+/** Created the first time the country view shows, then moved into each redraw's slot. */
+let worldMap = null
+
+function placeMap() {
+  const slot = document.getElementById('map-slot')
+  if (!slot) return
+  worldMap ??= createMap({
+    layer: state.prefs.mapLayer,
+    strings: t,
+    format: { tokens, money, count, name: countryName, flag, familyLabel },
+    onSelect: (code) => selectCountry(code, false),
+    onLayerChange: (layer) => choose({ mapLayer: layer })
+  })
+  slot.replaceWith(worldMap.element)
+  const shown = state.countryBoard ? rankedCountries(state.countryBoard) : []
+  worldMap.update(shown, state.overview.account?.country ?? null, state.selectedCountry)
+}
+
+/** Selecting the selected country again closes its card. From the map, the card is in view already;
+ *  from a row further down, zoom the map to the country and scroll back up to it. */
+function selectCountry(code, fromRow) {
+  // Clicking the map again (a double-click zooms) keeps the country; its row and the card's close button toggle it.
+  state.selectedCountry = fromRow && state.selectedCountry === code ? null : code
+  render()
+  if (!state.selectedCountry || !fromRow) return
+  worldMap?.zoomTo(code)
+  document.querySelector('.map-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+}
+
+// ---- Frame ----
+
+function statusText(overview) {
+  if (overview.scanning) return t.scanning
+  if (overview.pendingFiles > 0) return t.pending(count(overview.pendingFiles))
+  return overview.scannedAt ? t.updated(ago(overview.scannedAt)) : t.scanning
+}
+
+/**
+ * A newer version: in the desktop app, one already downloaded, installed by restarting; in Orca, one its catalog
+ * offers, updated from the plugin's page. Red when the server asks for it now.
+ */
+function updateBanner(overview) {
+  // The Orca plugin is no longer updated; it asks people to move to the desktop app, which reads the same logs.
+  if (!desktopApp) {
+    return '<div class="notice update-banner"><div class="text"><div class="title">' + esc(t.pluginEndTitle) + '</div>' +
+      '<div class="small">' + esc(t.pluginEndBody) + '</div></div>' +
+      '<button class="button primary" data-action="open-download">' + t.pluginEndAction + '</button></div>'
+  }
+  const update = desktopApp ? state.appUpdate : overview.update
+  if (!update) return ''
+  const [title, action, label] = desktopApp
+    ? [t.updateReady(update.version), 'app-restart', t.updateRestart]
+    : [t.updateAvailable(update.version), 'plugin-update', t.updateOpen]
+  const detail = [update.required ? t.updateRequired : '', desktopApp ? '' : t.updatePluginHint].filter(Boolean).join(' ')
+  return '<div class="notice update-banner' + (update.required ? ' required' : '') + '"><div class="text"><div class="title">' + esc(title) + '</div>' +
+    (detail ? '<div class="small">' + esc(detail) + '</div>' : '') + '</div>' +
+    '<button class="button primary" data-action="' + action + '">' + label + '</button></div>'
+}
+
+function footer(overview) {
+  return '<footer><span class="status">' + esc(statusText(overview)) + '</span>' +
+    '<button class="icon-button' + (overview.scanning ? ' spin' : '') + '" data-action="refresh" aria-label="' + t.refresh + '" title="' + t.refresh + '"' + (overview.scanning ? ' disabled' : '') + '>' + icon('refresh', 15) + '</button></footer>'
+}
+
+function render() {
+  const overview = state.overview
+  const app = document.getElementById('app')
+  if (!overview) {
+    app.innerHTML = '<main><div class="empty-text">' + t.scanning + '</div></main>'
+    return
+  }
+  wantedAvatars.clear()
+  const tabs = [['usage', t.tabUsage], ['ranking', t.tabRanking], ['settings', t.tabSettings]]
+  const body = { usage: recordTab, ranking: rankingTab, settings: settingsTab }[state.prefs.tab](overview)
+  const errors = [overview.error, state.actionError].filter(Boolean).map((message) => notice(t.failed, message, 'error')).join('')
+  // The record's profile has its own update button and status, so the footer would repeat them.
+  // A redraw replaces every element; the field being typed in keeps its focus and caret.
+  const focused = document.activeElement?.id ? document.activeElement : null
+  const caret = focused && [focused.selectionStart, focused.selectionEnd]
+  app.innerHTML =
+    '<header><div class="brand"><img class="brand-logo" src="logo.png" alt="">League of Tokens' +
+    (overview.weekRank ? '<span class="rank-pill num">' + t.weekRank(overview.weekRank) + '</span>' : '') +
+    '<button class="site-link" data-action="open-website" title="' + SITE_URL + '">' + icon('globe', 13) + t.website + '</button></div>' +
+    '<nav class="tabs" role="tablist">' + tabs.map(([id, label]) =>
+      '<button class="tab" role="tab" data-action="tab" data-value="' + id + '" aria-selected="' + (state.prefs.tab === id) + '">' + label + '</button>'
+    ).join('') + '</nav></header>' +
+    '<main>' + updateBanner(overview) + errors + loginPrompt(overview) + body + '</main>' + footer(overview) + overlay()
+  const refocus = focused && document.getElementById(focused.id)
+  if (refocus) {
+    refocus.focus()
+    refocus.setSelectionRange?.(...caret)
+  }
+  placeMap()
+  void fetchAvatars()
+  loadMissing()
+}
+
+// ---- Talking to the worker ----
+
+/** Asks the worker for pictures drawn in the last redraw that it has not fetched yet, then redraws with them. */
+async function fetchAvatars() {
+  const urls = [...wantedAvatars].filter((url) => !requestedAvatars.has(url))
+  if (urls.length === 0) return
+  for (const url of urls) requestedAvatars.add(url)
+  const pictures = await orca.plugin.request('avatars.get', { urls }).catch(() => ({}))
+  if (Object.keys(pictures).length === 0) return
+  Object.assign(state.avatars, pictures)
+  render()
+}
+
+/** Starts loading what the shown tab needs and does not have: leagues, this month's worldwide board, past tiers. */
+function loadMissing() {
+  if (!state.overview.account) return
+  if (state.leagues === null && !loading.has('leagues')) void loadLeagues()
+  // Tiers come from the worldwide board, so it is loaded whatever the tab shows.
+  if (state.season === undefined && !loading.has('season')) void loadSeason()
+  if (state.prefs.tab === 'usage' && state.pastMonths === null && !loading.has('months')) void loadPastMonths()
+}
+
+async function loadLeagues() {
+  loading.add('leagues')
+  try {
+    state.leagues = await orca.plugin.request('leagues.get')
+    loading.delete('leagues')
+    render()
+  } catch {
+    // Tried once; the Leagues view asks again and shows why it failed.
+  }
+}
+
+/** This month's worldwide board, for the tiers. */
+async function loadSeason() {
+  loading.add('season')
+  try {
+    state.season = await orca.plugin.request('board.get', { period: 'month', family: 'all', metric: 'tokens' })
+    state.seasonError = null
+  } catch (failure) {
+    // Null keeps it from being asked again on every redraw; a refresh or new upload clears it.
+    state.season = null
+    state.seasonError = failureText(failure)
+  }
+  loading.delete('season')
+  render()
+}
+
+/**
+ * The user's last three seasons as the server saved them, for the tiers under the name. They never change once saved;
+ * there are none before the first season (December 2026) has been saved on January 3.
+ */
+async function loadPastMonths() {
+  loading.add('months')
+  const seasons = await orca.plugin.request('seasons.get').catch(() => [])
+  state.pastMonths = seasons.slice(0, 3)
+  loading.delete('months')
+  render()
+}
+
+/** This month's board changes with every upload, so it is asked for again. */
+function forgetRecords() {
+  state.season = undefined
+  state.seasonError = null
+}
+
+/** Crops the middle square of an image file or loaded image to AVATAR_SIZE pixels and encodes it as WebP. */
+async function squareImage(source) {
+  const bitmap = await createImageBitmap(source)
+  const side = Math.min(bitmap.width, bitmap.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = AVATAR_SIZE
+  canvas.height = AVATAR_SIZE
+  canvas.getContext('2d').drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE)
+  const image = canvas.toDataURL('image/webp', 0.85)
+  if ((image.length - image.indexOf(',') - 1) * 0.75 > AVATAR_MAX_BYTES) throw new Error('too large')
+  return image
+}
+
+async function uploadAvatar(source) {
+  if (!source) return
+  let image
+  try {
+    image = await squareImage(source)
+  } catch {
+    state.actionError = t.avatarFailed
+    render()
+    return
+  }
+  await run('avatar.upload', { image })
+}
+
+async function uploadTemplate(name) {
+  const image = new Image()
+  image.src = 'avatars/' + name + '.jpg'
+  await image.decode()
+  await uploadAvatar(image)
+}
+
+async function saveLogin(login) {
+  if (!LOGIN_PATTERN.test(login)) {
+    state.loginError = t.loginInvalid
+    render()
+    return
+  }
+  try {
+    state.overview = await orca.plugin.request('login.set', { login })
+    state.loginDraft = null
+    state.loginError = null
+  } catch (failure) {
+    const reason = failureText(failure)
+    state.loginError = { login_taken: t.loginTaken, bad_login: t.loginInvalid }[reason.match(/login_taken|bad_login/)?.[0]] ?? reason
+  }
+  render()
+}
+
+/** Switches the panel's text, numbers and dates, and tells the worker for its status bar and notifications. */
+function applyLanguage() {
+  language = state.prefs.language === 'system' ? SYSTEM_LANGUAGE : matchLanguage(state.prefs.language)
+  t = stringsFor(language)
+  relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
+  regionNames = new Intl.DisplayNames([language], { type: 'region' })
+  document.documentElement.lang = language
+  // The map keeps the strings it was made with, so the next redraw makes it again.
+  worldMap = null
+  void orca.plugin.request('language.set', { language }).catch(() => undefined)
+}
+
+async function loadBoard() {
+  if (state.prefs.scope === 'countries') return loadCountries()
+  if (state.prefs.scope === 'leagues') return loadLeagueBoard()
+  const { period, family, country } = state.prefs
+  const query = { period, family, metric: 'tokens' }
+  if (state.boardDate) query.date = state.boardDate
+  if (country !== 'all') query.country = country
+  try {
+    state.board = await orca.plugin.request('board.get', query)
+    state.boardError = null
+  } catch (failure) {
+    state.boardError = failureText(failure)
+  }
+  render()
+}
+
+async function loadCountries() {
+  const query = { period: state.prefs.period }
+  if (state.boardDate) query.date = state.boardDate
+  try {
+    state.countryBoard = await orca.plugin.request('countries.get', query)
+    state.boardError = null
+  } catch (failure) {
+    // A server without the country board answers 404.
+    state.boardError = /HTTP 404|not_found|No such/i.test(failureText(failure)) ? t.countriesUnavailable : failureText(failure)
+  }
+  render()
+}
+
+/** Loads the user's leagues the first time, then the chosen league's board. */
+async function loadLeagueBoard() {
+  if (!state.overview?.account) return render()
+  try {
+    state.leagues ??= await orca.plugin.request('leagues.get')
+    const league = currentLeague()
+    if (league) {
+      const { period, family } = state.prefs
+      const query = { period, family, metric: 'tokens', league: league.id }
+      if (state.boardDate) query.date = state.boardDate
+      state.leagueBoard = await orca.plugin.request('board.get', query)
+    }
+    state.boardError = null
+  } catch (failure) {
+    state.boardError = failureText(failure)
+  }
+  render()
+}
+
+function openLeagueDialog(mode) {
+  state.leagueDialog = mode
+  state.leagueDraft = mode === 'settings' ? currentLeague().name : ''
+  state.leagueError = null
+  state.confirmingLeave = false
+  render()
+  document.getElementById('league-input')?.focus()
+}
+
+/** Makes, joins or renames a league from its window, then shows that league's board. */
+async function submitLeague(value) {
+  const mode = state.leagueDialog
+  try {
+    const requests = {
+      create: () => orca.plugin.request('league.create', { name: value }),
+      join: () => orca.plugin.request('league.join', { code: value }),
+      settings: () => orca.plugin.request('league.rename', { id: currentLeague().id, name: value })
+    }
+    const league = await requests[mode]()
+    state.leagueDialog = null
+    state.leagueDraft = ''
+    state.leagueError = null
+    state.leagues = null
+    chooseBoard({ scope: 'leagues', league: league.id })
+  } catch (failure) {
+    const reason = failureText(failure)
+    const code = LEAGUE_ERRORS.find((name) => reason.includes(name))
+    state.leagueError = code ? t.leagueErrors[code] : reason
+    render()
+  }
+}
+
+async function leaveLeague() {
+  state.confirmingLeave = false
+  state.leagueDialog = null
+  try {
+    await orca.plugin.request('league.leave', { id: currentLeague().id })
+    state.leagues = null
+    state.leagueBoard = null
+    chooseBoard({ league: null })
+  } catch (failure) {
+    state.boardError = failureText(failure)
+    render()
+  }
+}
+
+/** Copies the invite link; where the clipboard is not offered, it is copied from a field made for that. */
+async function copyInvite() {
+  const link = INVITE_ORIGIN + shownCode(currentLeague())
+  try {
+    await navigator.clipboard.writeText(link)
+  } catch {
+    const field = document.createElement('textarea')
+    field.value = link
+    document.body.append(field)
+    field.select()
+    document.execCommand('copy')
+    field.remove()
+  }
+  state.inviteCopied = true
+  render()
+  setTimeout(() => {
+    state.inviteCopied = false
+    render()
+  }, 2000)
+}
+
+async function run(name, input) {
+  try {
+    state.overview = await orca.plugin.request(name, input)
+    state.actionError = null
+  } catch (failure) {
+    state.actionError = failureText(failure)
+  }
+  render()
+}
+
+function choose(changes) {
+  Object.assign(state.prefs, changes)
+  void orca.storage.set(PREFS_KEY, state.prefs).catch(() => undefined)
+  render()
+}
+
+function chooseBoard(changes, boardDate = null) {
+  state.boardDate = boardDate
+  choose(changes)
+  void loadBoard()
+}
+
+const shownBoard = () => ({ countries: state.countryBoard, leagues: state.leagueBoard })[state.prefs.scope] ?? state.board
+
+const ACTIONS = {
+  tab: (value) => choose({ tab: value }),
+  theme: (value) => {
+    state.prefs.theme = value
+    applyTheme()
+    choose({})
+  },
+  period: (value) => chooseBoard({ period: value }),
+  scope: (value) => chooseBoard({ scope: value }),
+  'country-measure': (value) => choose({ countryMeasure: value }),
+  country: (value) => selectCountry(value, true),
+  'country-ranking': (value) => chooseBoard({ scope: 'people', country: value }),
+  prev: () => chooseBoard({}, shiftDay(shownBoard().periodFrom, -1)),
+  next: () => chooseBoard({}, shiftDay(shownBoard().periodTo, 1)),
+  refresh: async () => {
+    await run('overview.refresh')
+    forgetRecords()
+    render()
+  },
+  signin: (provider) => run('auth.start', { provider }),
+  link: (provider) => run('auth.start', { provider, link: true }),
+  'cancel-signin': () => run('auth.cancel'),
+  'open-signin': () => orca.shell?.openExternal(state.overview.signIn.url),
+  'plugin-update': () => orca.shell?.openExternal(PLUGIN_PAGE),
+  'app-restart': () => desktopApp.restart(),
+  'merge-confirm': () => run('merge.confirm'),
+  'merge-cancel': () => run('merge.cancel'),
+  'remove-identity': (value) => {
+    const slash = value.indexOf('/')
+    return run('identity.remove', { provider: value.slice(0, slash), subject: value.slice(slash + 1) })
+  },
+  'choose-login': () => {
+    state.accountPanel = true
+    choose({ tab: 'usage' })
+    document.getElementById('login-input')?.focus()
+  },
+  'account-panel': () => { state.accountPanel = true; render() },
+  'jump-me': () => {
+    const row = document.querySelector('.board .trow.self')
+    if (!row) return
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // A short flash shows which row is yours once it is in view.
+    row.classList.remove('flash')
+    void row.offsetWidth
+    row.classList.add('flash')
+  },
+  'toggle-listed': () => run('account.set', { listed: !state.overview.account.listed }),
+  'toggle-commits': () => run('account.set', { shareCommits: !state.overview.account.shareCommits }),
+  'toggle-country': () => run('account.set', { shareCountry: !state.overview.account.shareCountry }),
+  'toggle-alerts': () => run('alerts.set', { on: !state.overview.alerts }),
+  'toggle-flag': () => run('account.set', { showFlag: !state.overview.account.showFlag }),
+  'avatar-choice': (value) => {
+    state.avatarPicker = false
+    return run('avatar.set', { choice: value })
+  },
+  'avatar-picker': () => { state.avatarPicker = true; render() },
+  dropdown: (name) => {
+    state.openDropdown = state.openDropdown === name ? null : name
+    render()
+  },
+  'dropdown-pick': (picked) => {
+    const colon = picked.indexOf(':')
+    state.openDropdown = null
+    pickOption(picked.slice(0, colon), picked.slice(colon + 1))
+  },
+  player: (login) => {
+    state.player = login
+    render()
+  },
+  'open-github': (login) => orca.shell?.openExternal('https://github.com/' + encodeURIComponent(login)),
+  'open-website': () => orca.shell?.openExternal(SITE_URL),
+  'open-download': () => orca.shell?.openExternal(SITE_URL + '#downloads'),
+  'overlay-close': () => {
+    state.avatarPicker = false
+    state.accountPanel = false
+    state.confirmingDelete = false
+    state.leagueDialog = null
+    state.player = null
+    state.tierTable = false
+    render()
+  },
+  'tier-table': () => { state.tierTable = true; render() },
+  'avatar-template': (name) => {
+    state.avatarPicker = false
+    render()
+    return uploadTemplate(name)
+  },
+  'league-dialog': (mode) => openLeagueDialog(mode),
+  'league-copy': () => copyInvite(),
+  'league-leave': () => { state.confirmingLeave = true; render() },
+  'league-leave-cancel': () => { state.confirmingLeave = false; render() },
+  'league-leave-confirm': () => leaveLeague(),
+  signout: () => {
+    state.accountPanel = false
+    return run('auth.signOut')
+  },
+  delete: () => { state.confirmingDelete = true; render() },
+  'delete-cancel': () => { state.confirmingDelete = false; render() },
+  'delete-confirm': () => {
+    state.confirmingDelete = false
+    state.accountPanel = false
+    return run('account.delete')
+  }
+}
+
+document.addEventListener('click', (event) => {
+  // A click on the dimmed area around a window closes it.
+  if (event.target.classList.contains('picker-backdrop')) return ACTIONS['overlay-close']()
+  const target = event.target.closest('[data-action]')
+  // A click anywhere outside an open menu closes it, and still does what it was aimed at.
+  if (state.openDropdown && !event.target.closest('.dropdown')) {
+    state.openDropdown = null
+    if (!target) return render()
+  }
+  if (!target || target.disabled) return
+  void ACTIONS[target.dataset.action]?.(target.dataset.value)
+})
+
+/** What a dropdown's choice changes. */
+function pickOption(name, value) {
+  if (name === 'language') {
+    state.prefs.language = value
+    applyLanguage()
+    choose({})
+  }
+  if (name === 'family' || name === 'country') chooseBoard({ [name]: value })
+  if (name === 'league') {
+    state.confirmingLeave = false
+    chooseBoard({ league: Number(value) })
+  }
+}
+
+document.addEventListener('change', (event) => {
+  if (event.target.dataset.change !== 'avatar-file') return
+  state.avatarPicker = false
+  void uploadAvatar(event.target.files[0])
+})
+
+document.addEventListener('input', (event) => {
+  if (event.target.dataset.input === 'league') {
+    state.leagueDraft = event.target.value
+    // In a league's settings, Save turns on once the name differs; a redraw here would be needless.
+    const save = event.target.form.querySelector('[data-league-save]')
+    if (save) save.disabled = event.target.value.trim() === currentLeague().name
+    return
+  }
+  if (event.target.dataset.input !== 'login') return
+  state.loginDraft = event.target.value
+  state.loginError = null
+  // Only the Save button and the hint change while typing; a full redraw here would be needless.
+  const form = event.target.form
+  form.querySelector('button').disabled = event.target.value === state.overview.account.login
+  const hint = form.querySelector('[data-login-hint]')
+  hint.className = 'small muted'
+  hint.textContent = t.loginHint
+})
+
+document.addEventListener('submit', (event) => {
+  if (event.target.dataset.form === 'league') {
+    event.preventDefault()
+    void submitLeague(new FormData(event.target).get('value').trim())
+    return
+  }
+  if (event.target.dataset.form !== 'login') return
+  event.preventDefault()
+  void saveLogin(new FormData(event.target).get('login').trim().normalize('NFC'))
+})
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && state.openDropdown) {
+    state.openDropdown = null
+    return render()
+  }
+  if (event.key === 'Escape' && (state.avatarPicker || state.accountPanel || state.leagueDialog || state.player || state.tierTable)) ACTIONS['overlay-close']()
+  // Rows and your own card act with Enter or Space too.
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.getAttribute?.('role') === 'button' && event.target.dataset.action) {
+    event.preventDefault()
+    void ACTIONS[event.target.dataset.action]?.(event.target.dataset.value)
+  }
+})
+
+// A picture dropped on your own picture in Settings becomes the uploaded one.
+document.addEventListener('dragover', (event) => {
+  if (event.target.closest('.avatar-drop')) event.preventDefault()
+})
+document.addEventListener('drop', (event) => {
+  if (!event.target.closest('.avatar-drop')) return
+  event.preventDefault()
+  void uploadAvatar(event.dataTransfer.files[0])
+})
+
+orca.plugin.on('overview.changed', (overview) => {
+  const previous = state.overview
+  state.overview = overview
+  // Another account (or none) has other leagues and records.
+  if (previous?.account?.login !== overview.account?.login) {
+    state.leagues = null
+    state.leagueBoard = null
+    state.pastMonths = null
+    loading.clear()
+  }
+  if (previous?.account?.login !== overview.account?.login || previous?.uploadedAt !== overview.uploadedAt) forgetRecords()
+  render()
+  if (previous?.account?.login !== overview.account?.login || previous?.uploadedAt !== overview.uploadedAt) void loadBoard()
+})
+
+const saved = await orca.storage.get(PREFS_KEY).catch(() => null)
+if (saved && typeof saved === 'object') Object.assign(state.prefs, saved)
+applyTheme()
+applyLanguage()
+render()
+state.overview = await orca.plugin.request('overview.get')
+if (desktopApp) {
+  state.appUpdate = await desktopApp.update().catch(() => null)
+  orca.plugin.on('app.update', (update) => {
+    state.appUpdate = update
+    render()
+  })
+}
+render()
+void loadBoard()
+// Keeps "updated 3 minutes ago" current.
+setInterval(render, 30_000)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

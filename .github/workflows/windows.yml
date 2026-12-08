@@ -14,17 +14,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: app
-      - uses: actions/checkout@v4
-        with:
-          repository: quddlr9015/ai-token-ranking
-          path: plugin
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Build
         working-directory: app
-        env:
-          PLUGIN_DIR: ${{ github.workspace }}/plugin
         run: |
           npm ci
           npm run build

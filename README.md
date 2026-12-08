@@ -4,17 +4,17 @@
 
 **[Download at leagueoftokens.kohanacloud.com](https://leagueoftokens.kohanacloud.com)** or from the [latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest): a notarized DMG for Apple silicon and Intel Macs, installers for Windows x64 and ARM, and an AppImage and a .deb for Linux x64 and ARM.
 
-AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows, Linux). It is the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking) (formerly AI Token Ranking) as a standalone app: the same panel, the same log scanning, and the same ranking server and accounts as the Orca plugin and the Herdr mod, so people on all three appear on one leaderboard.
+AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows, Linux). It began as the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking), now discontinued, and shares its ranking server and accounts with the Herdr mod, so people on both appear on one leaderboard.
 
 - **Menu bar / tray**: today's tokens, cost and this week's rank. Click it to open the panel under the icon. Right-click for Refresh, Reset window size, Open at login and Quit.
 - **Window size**: drag the window's edges to make it taller or wider (up to the screen's height); it opens at that size next time.
 - **Updates**: the app looks for a new release at start and every 6 hours, downloads it in the background and installs it when you quit. When one is ready, the tray menu offers Restart to update. On Linux the AppImage updates itself and the .deb asks for your password to install. Versions before 1.2.0 have no updater, so install 1.2.0 once by hand.
-- **Panel**: Record, Ranking (people, countries and the world map, and private leagues) and Settings, exactly as in Orca.
+- **Panel**: Usage, Ranking (people, countries and the world map, and private leagues) and Settings.
 - **One machine, one count**: it reuses the machine id and log ledger of the Orca plugin and the Herdr mod, so running them side by side does not count usage twice.
 
 ## How it is built
 
-The app has no copy of the plugin. `npm run build` bundles the plugin's worker (`../ai-token-ranking/src/worker.ts`) and copies its panel into `build/`:
+`npm run build` bundles the worker (`src/worker.ts`: it reads the AI tools' logs, totals them and talks to the server) and copies the panel (`panel/`) into `build/`. Both came from the Orca plugin and still use its small host API, which the app stands in for:
 
 - `app/main.cjs` creates the tray and the window and stands in for Orca: storage and secrets (encrypted with the OS key store), the status bar item (menu bar text and tooltip) and notifications.
 - `app/worker-host.cjs` runs the worker in an Electron utility process, as Orca does, so reading large logs never blocks the window.
