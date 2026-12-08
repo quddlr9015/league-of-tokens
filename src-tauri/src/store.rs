@@ -128,8 +128,9 @@ fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
     let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
     // SAFETY: input points at data for the call; on success Windows allocates output, copied here and then freed.
     unsafe {
-        let null = std::ptr::null();
-        if CryptUnprotectData(&input, std::ptr::null_mut(), null, null, null, 0, &mut output) == 0 {
+        let no_description = std::ptr::null_mut();
+        let no_entropy = std::ptr::null();
+        if CryptUnprotectData(&input, no_description, no_entropy, std::ptr::null(), std::ptr::null(), 0, &mut output) == 0 {
             return None;
         }
         let plain = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
