@@ -42,7 +42,8 @@ jobs:
       - name: Install 1.6.1 and give it a session and open at login, as it stores them
         run: |
           gh release download v1.6.1 -R ${{ github.repository }} -p 'League-of-Tokens-1.6.1-win-x64.exe' -O old.exe
-          Start-Process .\old.exe -ArgumentList '/S' -Wait
+          # Start-Process -Wait would also wait for the app an installer starts, so only the installer is waited for.
+          (Start-Process .\old.exe -ArgumentList '/S' -PassThru).WaitForExit()
           Get-Process 'League of Tokens' -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not (Test-Path "$env:LOCALAPPDATA\Programs\league-of-tokens\Uninstall League of Tokens.exe")) { throw 'The Electron version is not installed.' }
           # Electron itself encrypts the session with safeStorage, under the app's name, as 1.6.1 does.
@@ -67,7 +68,7 @@ jobs:
       - name: Install this app as the Electron version's updater does
         run: |
           $installer = Get-ChildItem target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
-          Start-Process $installer.FullName -ArgumentList '--updated', '/S', '--force-run' -Wait
+          (Start-Process $installer.FullName -ArgumentList '--updated', '/S', '--force-run' -PassThru).WaitForExit()
           Start-Sleep -Seconds 30
       - name: Check
         run: |
