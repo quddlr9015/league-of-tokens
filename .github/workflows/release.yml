@@ -1,0 +1,105 @@
+# Builds the Windows installers and the Linux AppImages and .debs of the pushed tag and attaches them to its release,
+# then writes the update files once the Mac files (built and notarized locally by scripts/release-mac.sh) are there:
+# latest.json for this app's updater, and latest*.yml for the Electron versions (1.6.1 and before), so they update to it.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+jobs:
+  windows:
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            arch: x64
+          - target: aarch64-pc-windows-msvc
+            arch: arm64
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: |
+          npm ci
+          npx tauri build --target ${{ matrix.target }} --bundles nsis
+      - name: Attach to the release
+        run: |
+          name="League-of-Tokens-${GITHUB_REF_NAME#v}-win-${{ matrix.arch }}.exe"
+          cp target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe "$name"
+          cp target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe.sig "$name.sig"
+          scripts/wait-for-release.sh
+          gh release upload "$GITHUB_REF_NAME" "$name" "$name.sig" --clobber
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+            deb: amd64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+            deb: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the libraries Tauri builds against
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev patchelf xdg-utils
+      - name: Build
+        run: |
+          npm ci
+          npx tauri build --bundles appimage,deb
+      - name: Attach to the release
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          appimage="League-of-Tokens-$version-linux-${{ matrix.arch }}.AppImage"
+          deb="League-of-Tokens-$version-linux-${{ matrix.deb }}.deb"
+          cp target/release/bundle/appimage/*.AppImage "$appimage"
+          cp target/release/bundle/appimage/*.AppImage.sig "$appimage.sig"
+          cp target/release/bundle/deb/*.deb "$deb"
+          # The updater replaces a .deb install with a .deb, which needs its own signature.
+          npx tauri signer sign "$deb"
+          scripts/wait-for-release.sh
+          gh release upload "$GITHUB_REF_NAME" "$appimage" "$appimage.sig" "$deb" "$deb.sig" --clobber
+
+  update-files:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write the update files
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # The Mac files come from the computer that notarized them; wait for the last of them for up to an hour.
+          for attempt in $(seq 60); do
+            gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -q "mac-x64.app.tar.gz.sig" && break
+            sleep 60
+          done
+          mkdir assets
+          gh release download "$GITHUB_REF_NAME" -D assets -p '*.sig' -p '*.zip' -p '*.exe' -p '*.AppImage' -p '*.deb'
+          node scripts/release-update-files.mjs "$version" assets
+          cd assets
+          gh release upload "$GITHUB_REF_NAME" latest.json latest-mac.yml latest.yml latest-linux.yml latest-linux-arm64.yml --clobber

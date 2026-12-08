@@ -1,4 +1,4 @@
-// The League of Tokens panel: draws what the worker (src/worker.ts) reports and sends the person's
+// The League of Tokens panel: draws what the worker (src-tauri/src/worker.rs) reports and sends the person's
 // choices back with orca.plugin.request. The whole panel is redrawn from `state` on each change.
 import { FAMILIES, FAMILY_IDS, familyColor, familyDot, rankSplit, stackBar } from './families.js'
 import { createMap, usageColor, usageStep } from './map.js'
@@ -26,7 +26,7 @@ const INVITE_ORIGIN = 'https://leagueoftokens.kohanacloud.com/join/'
 const SITE_URL = 'https://leagueoftokens.kohanacloud.com/'
 /** The plugin's page on Orca's site, whose Open in Orca button shows it in Orca with its Update button. */
 const PLUGIN_PAGE = 'https://orca.dev/plugins/quddlr9015/ai-token-ranking'
-/** The desktop app's own updater (absent in Orca), from app/preload.cjs in the desktop app. */
+/** The desktop app's own updater (absent in Orca), from app/bridge.js in the desktop app. */
 const desktopApp = orca.desktopApp ?? null
 const LEAGUE_ERRORS = ['no_league', 'league_full', 'too_many_leagues', 'bad_invite_code', 'bad_league_name', 'not_owner']
 

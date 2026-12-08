@@ -1,0 +1,419 @@
+// League of Tokens for macOS, Windows and Linux: the panel (panel/) in a window that opens from the menu bar (macOS)
+// or the system tray (Windows, Linux), with the worker (worker.rs) reading the AI tools' logs behind it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod api;
+mod store;
+mod texts;
+mod worker;
+
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
+use worker::Worker;
+
+/// The window's first size; dragging its edges changes it, and the size it had when it last hid is kept.
+const WINDOW_WIDTH: f64 = 400.0;
+const WINDOW_HEIGHT: f64 = 640.0;
+const MIN_WIDTH: f64 = 360.0;
+const MAX_WIDTH: f64 = 720.0;
+const MIN_HEIGHT: f64 = 480.0;
+const WINDOW_SIZE_KEY: &str = "window-size";
+const UPDATE_CHECK: Duration = Duration::from_secs(6 * 60 * 60);
+/// Opening the window checks for an update too, at most this often.
+const OPEN_CHECK: Duration = Duration::from_secs(15 * 60);
+/// A click on the tray icon that hid the window by taking its focus should not open it again.
+const REOPEN_GUARD: Duration = Duration::from_millis(300);
+
+/// What the tray, the window and the updater share.
+#[derive(Default)]
+struct Shell {
+    /// The menu bar text; Linux trays show no tooltip, so it heads the tray menu there.
+    tray_text: Mutex<Option<String>>,
+    hidden_at: Mutex<Option<Instant>>,
+    update: Mutex<Updates>,
+}
+
+#[derive(Default)]
+struct Updates {
+    /// A downloaded update, ready to install.
+    ready: Option<(Update, Vec<u8>)>,
+    /// Whether the server asks this version to update now, and to install it by itself while the window is closed.
+    required: bool,
+    forced: bool,
+    last_check: Option<Instant>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn worker(app: &AppHandle) -> Arc<Worker> {
+    app.state::<Arc<Worker>>().inner().clone()
+}
+
+#[tauri::command]
+async fn plugin_request(app: AppHandle, name: String, input: Option<Value>) -> Result<Value, String> {
+    let worker = worker(&app);
+    tauri::async_runtime::spawn_blocking(move || worker.handle(&name, input.unwrap_or(Value::Null))).await.map_err(|failure| failure.to_string())?
+}
+
+#[tauri::command]
+fn storage_get(app: AppHandle, key: String) -> Value {
+    worker(&app).storage.get(&key)
+}
+
+#[tauri::command]
+fn storage_set(app: AppHandle, key: String, value: Value) {
+    worker(&app).storage.set(&key, value)
+}
+
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Ok(());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|failure| failure.to_string())
+}
+
+/// The downloaded update the panel shows, with a restart button, or null.
+#[tauri::command]
+fn app_update(app: AppHandle) -> Value {
+    let shell = app.state::<Shell>();
+    let updates = locked(&shell.update);
+    match &updates.ready {
+        Some((update, _)) => json!({ "version": update.version, "required": updates.required }),
+        None => Value::Null,
+    }
+}
+
+#[tauri::command]
+fn app_restart(app: AppHandle) {
+    install_update(&app, true);
+}
+
+/// The worker's status becomes the menu bar text (macOS), the tray tooltip, and the first tray menu line (Linux).
+pub fn set_tray_status(app: &AppHandle, text: &str, tooltip: &str) {
+    let Some(tray) = app.tray_by_id("main") else { return };
+    if cfg!(target_os = "macos") {
+        let _ = tray.set_title(Some(format!(" {text}")));
+    }
+    let _ = tray.set_tooltip(Some(tooltip));
+    if cfg!(target_os = "linux") {
+        *locked(&app.state::<Shell>().tray_text) = Some(text.to_string());
+        refresh_tray_menu(app);
+    }
+}
+
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let shell = app.state::<Shell>();
+    let menu = Menu::new(app)?;
+    if let Some(text) = locked(&shell.tray_text).clone() {
+        menu.append(&MenuItem::with_id(app, "status", text, false, None::<&str>)?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    if let Some((update, _)) = &locked(&shell.update).ready {
+        menu.append(&MenuItem::with_id(app, "update", format!("Restart to update to {}", update.version), true, None::<&str>)?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&MenuItem::with_id(app, "open", "Open League of Tokens", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "refresh", "Refresh usage", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "reset-size", "Reset window size", true, None::<&str>)?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    let opens_at_login = app.autolaunch().is_enabled().unwrap_or(false);
+    menu.append(&CheckMenuItem::with_id(app, "login", "Open at login", true, opens_at_login, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?)?;
+    Ok(menu)
+}
+
+fn refresh_tray_menu(app: &AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    match id {
+        "open" => toggle_popup(app, None),
+        "refresh" => refresh_in_background(app),
+        "reset-size" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_size(LogicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT));
+            }
+        }
+        "login" => {
+            let autolaunch = app.autolaunch();
+            let _ = if autolaunch.is_enabled().unwrap_or(false) { autolaunch.disable() } else { autolaunch.enable() };
+        }
+        "update" => install_update(app, true),
+        // A downloaded update installs when the app quits.
+        "quit" => {
+            install_update(app, false);
+            app.exit(0);
+        }
+        _ => {}
+    }
+}
+
+fn refresh_in_background(app: &AppHandle) {
+    let worker = worker(app);
+    thread::spawn(move || {
+        worker.sync();
+    });
+}
+
+fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+    // The app logo in colour, at twice the menu bar's size for high-DPI screens.
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../../app/tray@2x.png"))?;
+    TrayIconBuilder::with_id("main")
+        .icon(icon)
+        .tooltip("League of Tokens")
+        .menu(&tray_menu(app)?)
+        // Most Linux trays (AppIndicator) send no clicks and open the menu instead; elsewhere a click opens the window.
+        .show_menu_on_left_click(cfg!(target_os = "linux"))
+        .on_menu_event(|app, event| on_menu(app, event.id.as_ref()))
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
+                toggle_popup(tray.app_handle(), Some(rect));
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn create_popup(app: &AppHandle) -> tauri::Result<()> {
+    let saved = worker(app).storage.get(WINDOW_SIZE_KEY);
+    let (width, height) = match (saved[0].as_f64(), saved[1].as_f64()) {
+        (Some(width), Some(height)) => (width.clamp(MIN_WIDTH, MAX_WIDTH), height.max(MIN_HEIGHT)),
+        _ => (WINDOW_WIDTH, WINDOW_HEIGHT),
+    };
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("League of Tokens")
+        .inner_size(width, height)
+        .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
+        .max_inner_size(MAX_WIDTH, 10_000.0)
+        .visible(false)
+        .decorations(false)
+        .resizable(true)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .build()?;
+    // A popover: it goes away when you click elsewhere.
+    let app_handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Focused(false) = event {
+            hide_popup(&app_handle);
+        }
+    });
+    Ok(())
+}
+
+fn hide_popup(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    if !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    if let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
+        let size = size.to_logical::<f64>(scale);
+        worker(app).storage.set(WINDOW_SIZE_KEY, json!([size.width, size.height]));
+    }
+    let _ = window.hide();
+    *locked(&app.state::<Shell>().hidden_at) = Some(Instant::now());
+    install_if_forced(app);
+}
+
+/// Opens the window under the menu bar icon (macOS) or above the tray icon (Windows), kept on screen.
+/// Linux trays do not say where their icon is, so there it opens at the top right of the screen with the pointer.
+fn toggle_popup(app: &AppHandle, icon: Option<Rect>) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    if window.is_visible().unwrap_or(false) {
+        hide_popup(app);
+        return;
+    }
+    if locked(&app.state::<Shell>().hidden_at).is_some_and(|hidden| hidden.elapsed() < REOPEN_GUARD) {
+        return;
+    }
+    place_popup(&window, icon);
+    let _ = window.show();
+    let _ = window.set_focus();
+    refresh_in_background(app);
+    let checked = locked(&app.state::<Shell>().update).last_check;
+    if !cfg!(debug_assertions) && checked.is_none_or(|at| at.elapsed() > OPEN_CHECK) {
+        let app = app.clone();
+        thread::spawn(move || check_for_update(&app));
+    }
+}
+
+fn place_popup(window: &WebviewWindow, icon: Option<Rect>) -> Option<()> {
+    let scale = window.scale_factor().ok()?;
+    let icon = icon.map(|rect| (rect.position.to_physical::<f64>(scale), rect.size.to_physical::<f64>(scale)));
+    let point = match icon {
+        Some((position, _)) => position,
+        None => window.cursor_position().ok()?,
+    };
+    let monitor = window.monitor_from_point(point.x, point.y).ok().flatten().or_else(|| window.primary_monitor().ok().flatten())?;
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let (left, top) = (area.position.x as f64, area.position.y as f64);
+    let (area_width, area_height) = (area.size.width as f64, area.size.height as f64);
+    let margin = 4.0 * scale;
+    // A window made taller than this screen is shortened to fit it.
+    let size = window.outer_size().ok()?;
+    let width = size.width as f64;
+    let height = (size.height as f64).min(area_height - 2.0 * margin);
+    let _ = window.set_size(PhysicalSize::new(width, height));
+    let (mut x, mut y) = (left + area_width, top);
+    if let Some((position, icon_size)) = icon {
+        x = position.x + icon_size.width / 2.0 - width / 2.0;
+        y = if cfg!(target_os = "macos") { position.y + icon_size.height + margin } else { position.y - height - margin };
+    }
+    x = x.max(left + margin).min(left + area_width - width - margin);
+    y = y.max(top + margin).min(top + area_height - height - margin);
+    window.set_position(PhysicalPosition::new(x, y)).ok()
+}
+
+/// -1, 0 or 1 as version a ("x.y.z") is older than, the same as or newer than b.
+fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
+    let parts = |version: &str| version.split('.').map(|part| part.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(a).cmp(&parts(b))
+}
+
+/// Asks the server whether this version should update now; a failed ask changes nothing.
+fn load_update_rule(app: &AppHandle) {
+    let Ok(rule) = api::request("GET", "/v1/updates", None, None) else { return };
+    let version = app.package_info().version.to_string();
+    let required = rule["app"]["minimum"].as_str().is_some_and(|minimum| compare_versions(&version, minimum).is_lt());
+    let shell = app.state::<Shell>();
+    let mut updates = locked(&shell.update);
+    updates.required = required;
+    updates.forced = required && rule["app"]["force"] == true;
+}
+
+/// Looks for a newer release on GitHub and downloads it in the background. It installs when the app quits, from
+/// Restart now in the panel or the tray menu, or by itself when the server forces it.
+fn check_for_update(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    locked(&shell.update).last_check = Some(Instant::now());
+    load_update_rule(app);
+    let _ = app.emit("plugin-event", json!({ "name": "app.update", "payload": app_update(app.clone()) }));
+    let Ok(updater) = app.updater() else { return };
+    // A failed check (offline, or a release still being uploaded) is tried again at the next one.
+    let Ok(Some(update)) = tauri::async_runtime::block_on(updater.check()) else { return };
+    if locked(&shell.update).ready.as_ref().is_some_and(|(ready, _)| ready.version == update.version) {
+        return;
+    }
+    let Ok(bytes) = tauri::async_runtime::block_on(update.download(|_, _| {}, || {})) else { return };
+    let version = update.version.clone();
+    locked(&shell.update).ready = Some((update, bytes));
+    refresh_tray_menu(app);
+    let _ = app.emit("plugin-event", json!({ "name": "app.update", "payload": app_update(app.clone()) }));
+    let _ = app
+        .notification()
+        .builder()
+        .title(format!("League of Tokens {version} is ready"))
+        .body("It installs when you quit. To install it now, choose Restart now in the window or Restart to update in the tray menu.")
+        .show();
+    install_if_forced(app);
+}
+
+/// Installs the downloaded update, if there is one, and starts the new version when restart is set.
+fn install_update(app: &AppHandle, restart: bool) {
+    let ready = locked(&app.state::<Shell>().update).ready.take();
+    let Some((update, bytes)) = ready else { return };
+    if let Err(failure) = update.install(bytes) {
+        eprintln!("update: {failure}");
+        return;
+    }
+    if restart {
+        app.restart();
+    }
+}
+
+/// A forced update installs once it is downloaded and the window is closed, so it never interrupts someone using it.
+fn install_if_forced(app: &AppHandle) {
+    let visible = app.get_webview_window("main").is_some_and(|window| window.is_visible().unwrap_or(false));
+    let forced = {
+        let shell = app.state::<Shell>();
+        let updates = locked(&shell.update);
+        updates.forced && updates.ready.is_some()
+    };
+    if forced && !visible {
+        install_update(app, true);
+    }
+}
+
+/// The Electron versions (1.6.1 and before) on Windows registered open at login under their own name. A person who
+/// had it on keeps it on, under this app's entry.
+#[cfg(windows)]
+fn carry_over_login_item(app: &AppHandle) {
+    use std::os::windows::process::CommandExt;
+    const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    let reg = |arguments: &[&str]| {
+        let mut command = std::process::Command::new("reg");
+        command.args(arguments).creation_flags(0x0800_0000);
+        command.output().is_ok_and(|output| output.status.success())
+    };
+    for name in ["com.quddlr9015.league-of-tokens", "electron.app.League of Tokens"] {
+        if reg(&["query", RUN_KEY, "/v", name]) && reg(&["delete", RUN_KEY, "/v", name, "/f"]) {
+            let _ = app.autolaunch().enable();
+        }
+    }
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some(worker::SCAN_ARGUMENT) {
+        std::process::exit(worker::scan_and_print());
+    }
+    tauri::Builder::default()
+        // Opening the app again (Finder, Start menu) shows the window.
+        .plugin(tauri_plugin_single_instance::init(|app, _arguments, _folder| {
+            let hidden = app.get_webview_window("main").is_some_and(|window| !window.is_visible().unwrap_or(true));
+            if hidden {
+                toggle_popup(app, None);
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Shell::default())
+        .invoke_handler(tauri::generate_handler![plugin_request, storage_get, storage_set, open_external, app_update, app_restart])
+        .setup(|app| {
+            // The app lives in the menu bar, without a Dock icon.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            let handle = app.handle().clone();
+            let storage = store::Store::new(store::data_dir().join("storage.json"));
+            let worker = Worker::new(handle.clone(), storage, store::Secrets::new());
+            app.manage(worker.clone());
+            #[cfg(windows)]
+            carry_over_login_item(&handle);
+            create_tray(&handle)?;
+            create_popup(&handle)?;
+            worker.start();
+            if !cfg!(debug_assertions) {
+                thread::spawn(move || loop {
+                    check_for_update(&handle);
+                    thread::sleep(UPDATE_CHECK);
+                });
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("League of Tokens could not start")
+        .run(|_app, event| {
+            // The app lives in the menu bar; closing its window does not quit it.
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                api.prevent_exit();
+            }
+        });
+}

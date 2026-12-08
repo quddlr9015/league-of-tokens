@@ -1,7 +1,7 @@
 League of Tokens includes or adapts work from:
 
 - Bellwether for Herdr (https://github.com/quddlr9015/herdr-bellwether, MIT): the log counting
-  rules for Claude Code and Codex and the pricing calculation in src/pricing.ts.
+  rules for Claude Code and Codex (engine/src/scan.rs) and the pricing calculation (engine/src/pricing.rs).
 - ai-token-monitor (https://github.com/soulduse/ai-token-monitor, MIT): the format of the price
   table the ranking server serves.
 - d3-array, d3-geo and topojson-client (ISC), world-atlas (ISC; Natural Earth data, public domain)

@@ -1,0 +1,999 @@
+//! The app's worker, as the Orca plugin had it: scans the AI tools' logs, prices them, uploads day totals to the
+//! ranking server once signed in, keeps the menu bar text current and answers the panel's requests.
+use crate::api::{encode, fetch_picture, query, request, ApiError};
+use crate::store::{Secrets, Store};
+use crate::texts::{compact, fill, match_language, texts_for, Texts};
+use chrono::{Datelike, NaiveDate};
+use lot_engine::pricing::{cost_micros, model_maker, normalize_model, Maker, MAKERS};
+use lot_engine::scan::{self, now_ms, utc_day, ScanResult, UsageRow};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_notification::NotificationExt;
+
+const TOKEN_KEY: &str = "session-token";
+// Renamed when the server's table gains makers, so a copy cached before is not used for a day.
+const PRICING_KEY: &str = "pricing-makers";
+/// day -> what was last uploaded for it, so unchanged older days are not sent again.
+const UPLOADED_KEY: &str = "uploaded-days";
+/// The last week's rank and neighbours seen, to tell when someone passed or was passed.
+const RIVAL_KEY: &str = "rival-seen";
+/// The month's AI makers already announced.
+const EXPLORER_KEY: &str = "explorer-seen";
+const ALERTS_KEY: &str = "alerts";
+/// The last scan's day totals, shown right away after the app starts while a new scan runs.
+const LAST_SCAN_KEY: &str = "last-scan";
+/// Set when the person signs out here, so the herdr mod's session is no longer borrowed.
+const HERDR_SESSION_OFF_KEY: &str = "herdr-session-off";
+/// Language the panel last chose (it tells the worker); before that, the system's.
+const LANGUAGE_KEY: &str = "language";
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+const PRICING_MAX_AGE_MS: i64 = DAY_MS;
+const AUTO_SYNC: Duration = Duration::from_secs(10 * 60);
+// The server keeps the last 40 UTC days; one fewer leaves room for a scan that ends at midnight.
+const UPLOAD_DAYS: i64 = 39;
+const MAX_COMMITS_PER_UPLOAD: usize = 5000;
+/// How many GitHub, Google or uploaded pictures are kept in memory as data URLs.
+const MAX_CACHED_AVATARS: usize = 300;
+const LEAGUE_REFUSALS: [&str; 6] = ["no_league", "league_full", "too_many_leagues", "bad_invite_code", "bad_league_name", "not_owner"];
+/// Where the AI tools keep their logs when moved from the default; people set these in their shell profile.
+const LOG_PLACES: [&str; 5] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"];
+/// Started with this argument, the app scans once, prints the result as JSON and exits (see scan_in_child).
+pub const SCAN_ARGUMENT: &str = "--scan";
+
+/// A sign-in waiting for its code to be entered in the browser; id tells a newer one from an abandoned one.
+#[derive(Clone)]
+struct DeviceFlow {
+    id: u64,
+    provider: String,
+    link: bool,
+    device_code: String,
+    user_code: String,
+    url: String,
+    expires_at: i64,
+    interval_ms: u64,
+}
+
+struct State {
+    scan: Option<ScanResult>,
+    scanned_at: Option<i64>,
+    scanning: bool,
+    error: Option<String>,
+    pricing: Option<Value>,
+    account: Option<Value>,
+    week_rank: Option<i64>,
+    week_tokens: i64,
+    rival: Option<Value>,
+    alerts: bool,
+    texts: &'static Texts,
+    uploaded_at: Option<i64>,
+    device_flow: Option<DeviceFlow>,
+    next_flow: u64,
+    sign_in_providers: Vec<String>,
+    /// A linked sign-in that belongs to another account, with the server's token for merging that account in.
+    pending_merge: Option<(String, String)>,
+    avatars: HashMap<String, String>,
+    avatar_order: VecDeque<String>,
+}
+
+pub struct Worker {
+    app: AppHandle,
+    pub storage: Store,
+    secrets: Secrets,
+    state: Mutex<State>,
+    /// LOG_PLACES from the login shell, given to each scan.
+    log_places: Mutex<BTreeMap<String, String>>,
+}
+
+/// A board line as the panel takes it, from the server's.
+fn board_entry(entry: &Value) -> Value {
+    json!({
+        "rank": entry["rank"],
+        "previousRank": entry["previous_rank"],
+        "login": entry["login"],
+        "country": entry["country"],
+        "avatarUrl": entry["avatar_url"],
+        "github": entry["github"],
+        "tokens": entry["tokens"],
+        "cost": entry["cost_usd"],
+        "commits": entry["commits"],
+    })
+}
+
+fn standing_of(mine: &Value) -> Value {
+    json!({ "rank": mine["rank"], "tokens": mine["tokens"], "cost": mine["cost_usd"], "commits": mine["commits"] })
+}
+
+fn league_of(league: &Value) -> Value {
+    json!({ "id": league["id"], "name": league["name"], "members": league["members"], "inviteCode": league["invite_code"], "owner": league["owner"] })
+}
+
+fn entries_of(list: &Value) -> Value {
+    Value::Array(list.as_array().map(|entries| entries.iter().map(board_entry).collect()).unwrap_or_default())
+}
+
+/// value, or fallback when it is null or missing.
+fn or(value: &Value, fallback: Value) -> Value {
+    if value.is_null() {
+        fallback
+    } else {
+        value.clone()
+    }
+}
+
+/// Monday of the UTC week containing day.
+fn week_start(day: &str) -> String {
+    NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .map(|date| (date - chrono::Duration::days(date.weekday().num_days_from_monday() as i64)).format("%Y-%m-%d").to_string())
+        .unwrap_or_default()
+}
+
+/// The named makers ("other" is not one AI) used this month, from the local scan.
+fn explorer_of(scan: Option<&ScanResult>) -> Vec<Maker> {
+    let month = utc_day(now_ms())[..7].to_string();
+    let mut used = HashSet::new();
+    for (day, data) in scan.map(|result| &result.days).into_iter().flatten() {
+        if day.starts_with(&month) {
+            used.extend(data.usage.iter().map(|row| model_maker(&row.model).id()));
+        }
+    }
+    MAKERS.into_iter().filter(|maker| *maker != Maker::Other && used.contains(maker.id())).collect()
+}
+
+/// One day as uploaded, and as remembered to tell whether it changed: its fields in the order the server first saw.
+#[derive(Serialize)]
+struct UploadDay<'a> {
+    usage: Vec<&'a UsageRow>,
+    commits: &'a [String],
+}
+
+/// The variables in LOG_PLACES from the login shell, read once: an app opened from the Dock, Finder or a desktop menu
+/// does not see what a shell profile sets. Windows apps get the user's variables already.
+fn shell_log_places() -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    let Ok(shell) = std::env::var("SHELL") else { return found };
+    if cfg!(windows) {
+        return found;
+    }
+    let script = LOG_PLACES.map(|name| format!("printf \"%s=%s\\0\" {name} \"{}{name}\"", '$')).join("; ");
+    let Ok(mut child) = std::process::Command::new(shell)
+        .args(["-ilc", &script])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return found;
+    };
+    // A profile that waits for input is given up on after five seconds.
+    for _ in 0..50 {
+        if !matches!(child.try_wait(), Ok(None)) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let Ok(output) = child.wait_with_output() else { return found };
+    for pair in String::from_utf8_lossy(&output.stdout).split('\0') {
+        let Some((name, value)) = pair.rsplit('\n').next().and_then(|line| line.split_once('=')) else { continue };
+        if LOG_PLACES.contains(&name) && !value.is_empty() && std::env::var(name).is_err() {
+            found.insert(name.to_string(), value.to_string());
+        }
+    }
+    found
+}
+
+/// The scan, when the app is started with SCAN_ARGUMENT: its result on standard output, and the exit status.
+pub fn scan_and_print() -> i32 {
+    match scan::scan() {
+        Ok(result) => {
+            println!("{}", serde_json::to_string(&result).unwrap_or_default());
+            0
+        }
+        Err(failure) => {
+            eprintln!("{failure}");
+            1
+        }
+    }
+}
+
+/// Scans in a child process, this same program started with SCAN_ARGUMENT. A scan holds the ledger of every request
+/// read (hundreds of thousands of rows) in memory; a process that ends gives all of it back to the system, where the
+/// app's own process would keep hundreds of megabytes between scans.
+fn scan_in_child(log_places: &BTreeMap<String, String>) -> Result<ScanResult, String> {
+    let program = std::env::current_exe().map_err(|failure| failure.to_string())?;
+    let mut child = std::process::Command::new(program);
+    child.arg(SCAN_ARGUMENT).envs(log_places).stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window for the scan.
+        child.creation_flags(0x0800_0000);
+    }
+    let output = child.output().map_err(|failure| failure.to_string())?;
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if reason.is_empty() { format!("The scan stopped ({}).", output.status) } else { reason });
+    }
+    serde_json::from_slice(&output.stdout).map_err(|failure| failure.to_string())
+}
+
+impl Worker {
+    pub fn new(app: AppHandle, storage: Store, secrets: Secrets) -> Arc<Self> {
+        let language = sys_locale::get_locale().unwrap_or_else(|| "en".into());
+        Arc::new(Worker {
+            app,
+            storage,
+            secrets,
+            state: Mutex::new(State {
+                scan: None,
+                scanned_at: None,
+                scanning: false,
+                error: None,
+                pricing: None,
+                account: None,
+                week_rank: None,
+                week_tokens: 0,
+                rival: None,
+                alerts: true,
+                texts: texts_for(match_language(&language)),
+                uploaded_at: None,
+                device_flow: None,
+                next_flow: 0,
+                sign_in_providers: vec!["github".into()],
+                pending_merge: None,
+                avatars: HashMap::new(),
+                avatar_order: VecDeque::new(),
+            }),
+            log_places: Mutex::new(BTreeMap::new()),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Loads what the last run left, shows it, signs in and scans; then scans again every ten minutes.
+    pub fn start(self: &Arc<Self>) {
+        let worker = self.clone();
+        thread::spawn(move || {
+            *worker.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = shell_log_places();
+            // On Windows the session of an Electron version this app replaced carries over; elsewhere people sign in again.
+            #[cfg(windows)]
+            if worker.secrets.get(TOKEN_KEY).is_none() {
+                if let Some(token) = crate::store::electron_secret(TOKEN_KEY) {
+                    worker.secrets.set(TOKEN_KEY, &token);
+                }
+            }
+            {
+                let mut state = worker.lock();
+                state.alerts = worker.storage.get(ALERTS_KEY) != Value::Bool(false);
+                if let Some(language) = worker.storage.get(LANGUAGE_KEY).as_str() {
+                    state.texts = texts_for(match_language(language));
+                }
+                let last = worker.storage.get(LAST_SCAN_KEY);
+                if let Ok(result) = serde_json::from_value::<ScanResult>(last["result"].clone()) {
+                    state.scan = Some(result);
+                    state.scanned_at = last["scannedAt"].as_i64();
+                }
+            }
+            // Pricing, and the sign-ins the server offers, before the first overview the panel draws.
+            let pricing = worker.load_pricing();
+            worker.lock().pricing = pricing;
+            worker.load_health();
+            worker.publish();
+            if let Some(token) = worker.token() {
+                let _ = worker.load_account(&token);
+            }
+            loop {
+                worker.sync();
+                thread::sleep(AUTO_SYNC);
+            }
+        });
+    }
+
+    fn herdr_token(&self) -> Option<String> {
+        if self.storage.get(HERDR_SESSION_OFF_KEY) == Value::Bool(true) {
+            return None;
+        }
+        let auth = std::fs::read(scan::herdr_state_dir().join("auth.json")).ok()?;
+        serde_json::from_slice::<Value>(&auth).ok()?["token"].as_str().map(String::from)
+    }
+
+    /// The app's own session, else the herdr mod's: it signs in to the same server, and its session works here too.
+    fn token(&self) -> Option<String> {
+        self.secrets.get(TOKEN_KEY).or_else(|| self.herdr_token())
+    }
+
+    fn signed_in(&self) -> Result<String, ApiError> {
+        self.token().ok_or(ApiError { status: 401, code: "unauthorized".into(), message: "Sign in first.".into() })
+    }
+
+    fn load_pricing(&self) -> Option<Value> {
+        let stored = self.storage.get(PRICING_KEY);
+        if stored["fetchedAt"].as_i64().is_some_and(|fetched| now_ms() - fetched < PRICING_MAX_AGE_MS) {
+            return Some(stored["table"].clone());
+        }
+        match request("GET", "/v1/pricing", None, None) {
+            Ok(table) => {
+                self.storage.set(PRICING_KEY, json!({ "fetchedAt": now_ms(), "table": table }));
+                Some(table)
+            }
+            Err(_) => Some(stored["table"].clone()).filter(|table| !table.is_null()),
+        }
+    }
+
+    /// The server's health, which also says which sign-ins it offers and which tools it takes rows from.
+    fn load_health(&self) -> Value {
+        let health = request("GET", "/v1/health", None, None).unwrap_or_else(|_| json!({}));
+        if let Some(providers) = health["sign_in"].as_array() {
+            self.lock().sign_in_providers = providers.iter().filter_map(|provider| provider.as_str().map(String::from)).collect();
+        }
+        health
+    }
+
+    fn load_account(&self, token: &str) -> Result<(), ApiError> {
+        let me = request("GET", "/v1/me?period=week&metric=tokens&lifetime=1", Some(token), None)?;
+        let user = &me["user"];
+        let settings = &me["settings"];
+        let lifetime = &me["lifetime"];
+        let account = json!({
+            "login": user["login"],
+            // Absent on servers from before Google sign-in, where every account is a GitHub one.
+            "loginSource": or(&user["login_source"], "github".into()),
+            "identities": or(&user["identities"], json!([])),
+            "avatarUrl": user["avatar_url"],
+            "listed": settings["listed"],
+            "shareCommits": settings["share_commits"],
+            "shareCountry": or(&settings["share_country"], true.into()),
+            "showFlag": or(&settings["show_flag"], false.into()),
+            "avatarChoice": or(&settings["avatar"], "github".into()),
+            "hasCustomAvatar": or(&settings["has_custom_avatar"], false.into()),
+            "githubAvatarUrl": or(&user["github_avatar_url"], user["avatar_url"].clone()),
+            "country": user["country"],
+            "lifetime": if lifetime["since"].as_str().is_some_and(|since| !since.is_empty()) {
+                json!({ "tokens": lifetime["tokens"], "cost": lifetime["cost_usd"], "since": lifetime["since"] })
+            } else {
+                Value::Null
+            },
+        });
+        let mut state = self.lock();
+        state.account = Some(account);
+        state.week_rank = me["rank"].as_i64();
+        state.week_tokens = me["tokens"].as_i64().unwrap_or(0);
+        Ok(())
+    }
+
+    /// This week's neighbours, from the public board (its top 100).
+    fn load_rival(&self) -> Result<(), ApiError> {
+        let (rank, tokens) = {
+            let state = self.lock();
+            (state.week_rank, state.week_tokens)
+        };
+        let Some(rank) = rank else {
+            self.lock().rival = None;
+            return Ok(());
+        };
+        let board = request("GET", "/v1/leaderboard?period=week&metric=tokens", None, None)?;
+        let entries = board["entries"].as_array().cloned().unwrap_or_default();
+        let at = |place: i64| entries.iter().find(|entry| entry["rank"].as_i64() == Some(place));
+        let rival = json!({
+            "rank": rank,
+            "above": at(rank - 1).map(|entry| json!({ "login": entry["login"], "gap": (entry["tokens"].as_i64().unwrap_or(0) - tokens).max(0) })),
+            "below": at(rank + 1).map(|entry| json!({ "login": entry["login"], "gap": (tokens - entry["tokens"].as_i64().unwrap_or(0)).max(0) })),
+        });
+        self.lock().rival = Some(rival.clone());
+        self.announce_rank_change(board["period"]["key"].as_str().unwrap_or_default(), &rival);
+        Ok(())
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        if !self.lock().alerts {
+            return;
+        }
+        if let Err(failure) = self.app.notification().builder().title(title).body(body).show() {
+            eprintln!("notification: {failure}");
+        }
+    }
+
+    /// Compares with the rank last seen this week; the first look and a new week only remember.
+    fn announce_rank_change(&self, week: &str, current: &Value) {
+        let seen = self.storage.get(RIVAL_KEY);
+        self.storage.set(RIVAL_KEY, json!({ "week": week, "rank": current["rank"], "above": current["above"]["login"] }));
+        let (Some(seen_rank), Some(rank)) = (seen["rank"].as_i64(), current["rank"].as_i64()) else { return };
+        if seen["week"] != week || seen_rank == rank {
+            return;
+        }
+        let texts = self.lock().texts;
+        if rank < seen_rank {
+            let body = match seen["above"].as_str() {
+                Some(login) => fill(texts.passed_body, &[("login", login.into())]),
+                None => texts.moved_up.into(),
+            };
+            self.notify(&fill(texts.up_title, &[("rank", rank.to_string())]), &body);
+            return;
+        }
+        let passer = current["above"]["login"].as_str().unwrap_or(texts.someone).to_string();
+        let gap = compact(current["above"]["gap"].as_f64().unwrap_or(0.0));
+        self.notify(&fill(texts.passed_you_title, &[("login", passer)]), &fill(texts.passed_you_body, &[("rank", rank.to_string()), ("gap", gap)]));
+    }
+
+    /// Announces makers used for the first time this month; the first scan of a month only remembers.
+    fn announce_new_makers(&self, used: &[Maker]) {
+        let month = utc_day(now_ms())[..7].to_string();
+        let seen = self.storage.get(EXPLORER_KEY);
+        self.storage.set(EXPLORER_KEY, json!({ "month": month, "used": used.iter().map(|maker| maker.id()).collect::<Vec<_>>() }));
+        if seen["month"] != month.as_str() {
+            return;
+        }
+        let known: Vec<&str> = seen["used"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let texts = self.lock().texts;
+        for maker in used.iter().filter(|maker| !known.contains(&maker.id())) {
+            self.notify(&fill(texts.new_ai_title, &[("label", maker.label().into())]), &fill(texts.new_ai_body, &[("count", used.len().to_string())]));
+        }
+    }
+
+    fn forget_account(&self) {
+        self.secrets.delete(TOKEN_KEY);
+        self.storage.delete(UPLOADED_KEY);
+        let mut state = self.lock();
+        state.account = None;
+        state.week_rank = None;
+        state.rival = None;
+        state.uploaded_at = None;
+        state.pending_merge = None;
+    }
+
+    pub fn overview(&self) -> Value {
+        let state = self.lock();
+        let now = now_ms();
+        let today_day = utc_day(now);
+        let this_week = week_start(&today_day);
+        let this_month = today_day[..7].to_string();
+        let since_30 = utc_day(now - 29 * DAY_MS);
+        let mut ranges = [(0i64, 0f64, 0usize); 4];
+        let mut per_day: HashMap<String, Map<String, Value>> = HashMap::new();
+        let mut models: Vec<(String, Maker, i64, f64)> = Vec::new();
+        let mut mix: Vec<(Maker, i64, f64)> = Vec::new();
+        for (day, data) in state.scan.iter().flat_map(|result| result.days.iter()) {
+            let (mut tokens, mut cost) = (0i64, 0f64);
+            let mut families: Vec<(Maker, i64, f64)> = Vec::new();
+            for row in &data.usage {
+                let row_tokens = row.total_tokens();
+                let row_cost = state.pricing.as_ref().map(|pricing| cost_micros(pricing, row, day) / 1e6).unwrap_or(0.0);
+                let family = model_maker(&row.model);
+                tokens += row_tokens;
+                cost += row_cost;
+                add_usage(&mut families, family, row_tokens, row_cost);
+                if day.as_str() >= since_30.as_str() {
+                    add_usage(&mut mix, family, row_tokens, row_cost);
+                    let model = normalize_model(&row.model);
+                    match models.iter_mut().find(|known| known.0 == model) {
+                        Some(known) => {
+                            known.2 += row_tokens;
+                            known.3 += row_cost;
+                        }
+                        None => models.push((model, family, row_tokens, row_cost)),
+                    }
+                }
+            }
+            let split = families.iter().map(|(family, tokens, cost)| (family.id().to_string(), json!({ "tokens": tokens, "cost": cost }))).collect();
+            per_day.insert(day.clone(), split);
+            let in_range = [*day == today_day, day.as_str() >= this_week.as_str(), day.starts_with(&this_month), day.as_str() >= since_30.as_str()];
+            for (range, inside) in ranges.iter_mut().zip(in_range) {
+                if inside {
+                    range.0 += tokens;
+                    range.1 += cost;
+                    range.2 += data.commits.len();
+                }
+            }
+        }
+        let totals = |(tokens, cost, commits): (i64, f64, usize)| json!({ "tokens": tokens, "cost": cost, "commits": commits });
+        let recent: Vec<Value> = (0..30)
+            .map(|index| {
+                let day = utc_day(now - (29 - index) * DAY_MS);
+                let families = per_day.remove(&day).unwrap_or_default();
+                json!({ "day": day, "families": families })
+            })
+            .collect();
+        models.sort_by(|a, b| b.2.cmp(&a.2));
+        mix.sort_by(|a, b| b.1.cmp(&a.1));
+        let explorer = explorer_of(state.scan.as_ref());
+        json!({
+            "scannedAt": state.scanned_at,
+            "scanning": state.scanning,
+            "pendingFiles": state.scan.as_ref().map(|result| result.pending_files).unwrap_or(0),
+            "error": state.error,
+            "today": totals(ranges[0]),
+            "week": totals(ranges[1]),
+            "month": totals(ranges[2]),
+            "last30": totals(ranges[3]),
+            "recent": recent,
+            "topModels": models.iter().take(5).map(|(model, family, tokens, cost)| json!({ "model": model, "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
+            "mix": mix.iter().map(|(family, tokens, cost)| json!({ "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
+            "account": state.account,
+            "weekRank": state.week_rank,
+            "rival": state.rival,
+            "explorer": { "used": explorer.iter().map(|maker| maker.id()).collect::<Vec<_>>(), "total": MAKERS.len() - 1 },
+            "alerts": state.alerts,
+            "uploadedAt": state.uploaded_at,
+            "signIn": state.device_flow.as_ref().map(|flow| json!({ "provider": flow.provider, "userCode": flow.user_code, "url": flow.url, "link": flow.link })),
+            "signInProviders": state.sign_in_providers,
+            "pendingMerge": state.pending_merge.as_ref().map(|(login, _)| json!({ "login": login })),
+            // Updates of the desktop app are the app's own (orca.desktopApp), not a plugin catalog's.
+            "update": null,
+        })
+    }
+
+    /// The menu bar text and tooltip: today's tokens and cost, and this week's rank with the gap to the next one up.
+    fn update_status(&self, current: &Value) {
+        let texts = self.lock().texts;
+        let tokens = compact(current["today"]["tokens"].as_f64().unwrap_or(0.0));
+        let cost = format!("{}{:.2}", '$', current["today"]["cost"].as_f64().unwrap_or(0.0));
+        let above = &current["rival"]["above"];
+        let mut parts = vec![tokens.clone(), cost.clone()];
+        let mut tooltip = vec![fill(texts.today, &[("tokens", tokens), ("cost", cost)])];
+        if let Some(rank) = current["weekRank"].as_i64() {
+            let chase = if above.is_null() { String::new() } else { format!(" ▲{}", compact(above["gap"].as_f64().unwrap_or(0.0))) };
+            parts.push(format!("#{rank}{chase}"));
+            tooltip.push(fill(texts.week_rank, &[("rank", rank.to_string())]));
+        }
+        if let Some(login) = above["login"].as_str() {
+            tooltip.push(fill(texts.chase, &[("login", login.into()), ("gap", compact(above["gap"].as_f64().unwrap_or(0.0)))]));
+        }
+        tooltip.push(texts.click_to_open.into());
+        let text = if current["scannedAt"].is_null() { "…".to_string() } else { parts.join(" · ") };
+        let tooltip = match current["error"].as_str() {
+            Some(error) => error.chars().take(256).collect(),
+            None => tooltip.join(" · "),
+        };
+        crate::set_tray_status(&self.app, &text, &tooltip);
+    }
+
+    fn publish(&self) -> Value {
+        let current = self.overview();
+        let _ = self.app.emit("plugin-event", json!({ "name": "overview.changed", "payload": current }));
+        self.update_status(&current);
+        current
+    }
+
+    /// Today and yesterday always (they are still growing), older days only when they changed since their last upload.
+    /// A server that names no tools it accepts is from before OpenCode and Gemini CLI support: only Claude Code and Codex rows go to it.
+    fn upload(&self, token: &str, result: &ScanResult) -> Result<(), ApiError> {
+        let health = self.load_health();
+        let accepted: Vec<String> = match health["providers"].as_array() {
+            Some(providers) => providers.iter().filter_map(|provider| provider.as_str().map(String::from)).collect(),
+            None => vec!["claude".into(), "codex".into()],
+        };
+        let sent = self.storage.get(UPLOADED_KEY);
+        let now = now_ms();
+        let growing = [utc_day(now), utc_day(now - DAY_MS)];
+        let oldest = utc_day(now - UPLOAD_DAYS * DAY_MS);
+        let mut signatures = Map::new();
+        let mut commit_room = MAX_COMMITS_PER_UPLOAD;
+        let mut days = Vec::new();
+        for (day, everything) in result.days.iter().rev() {
+            if day.as_str() < oldest.as_str() {
+                continue;
+            }
+            let data = UploadDay { usage: everything.usage.iter().filter(|row| accepted.contains(&row.provider)).collect(), commits: &everything.commits };
+            // "makers:" changes whenever the server starts keeping something new per day, so every day goes up once more.
+            let signature = format!("makers:{}", serde_json::to_string(&data).unwrap_or_default());
+            let unchanged = sent[day.as_str()].as_str() == Some(signature.as_str());
+            signatures.insert(day.clone(), signature.into());
+            if !growing.contains(day) && unchanged {
+                continue;
+            }
+            let commits = &data.commits[..data.commits.len().min(commit_room)];
+            commit_room -= commits.len();
+            days.push(json!({ "day": day, "usage": data.usage, "commits": commits }));
+        }
+        if !days.is_empty() {
+            request("POST", "/v1/usage", Some(token), Some(json!({ "device_id": result.device_id, "days": days })))?;
+        }
+        self.storage.set(UPLOADED_KEY, Value::Object(signatures));
+        self.lock().uploaded_at = Some(now_ms());
+        Ok(())
+    }
+
+    /// Scans, uploads when signed in and reloads the account; a scan already running answers what is known.
+    pub fn sync(self: &Arc<Self>) -> Value {
+        {
+            let mut state = self.lock();
+            if state.scanning {
+                drop(state);
+                return self.overview();
+            }
+            state.scanning = true;
+            state.error = None;
+        }
+        self.publish();
+        let pricing = self.load_pricing();
+        self.lock().pricing = pricing;
+        let log_places = self.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let error = match scan_in_child(&log_places) {
+            Ok(result) => {
+                let scanned_at = now_ms();
+                {
+                    let mut state = self.lock();
+                    state.scan = Some(result.clone());
+                    state.scanned_at = Some(scanned_at);
+                }
+                self.announce_new_makers(&explorer_of(Some(&result)));
+                self.storage.set(LAST_SCAN_KEY, json!({ "scannedAt": scanned_at, "result": result }));
+                match self.token() {
+                    Some(token) => match self.upload(&token, &result).and_then(|_| self.load_account(&token)) {
+                        Ok(()) => {
+                            if let Err(failure) = self.load_rival() {
+                                eprintln!("rival: {}", failure.message);
+                            }
+                            None
+                        }
+                        Err(failure) if failure.status == 401 => {
+                            self.forget_account();
+                            None
+                        }
+                        Err(failure) => Some(failure.message),
+                    },
+                    None => None,
+                }
+            }
+            Err(failure) => Some(failure),
+        };
+        let pending = {
+            let mut state = self.lock();
+            state.scanning = false;
+            state.error = error.clone();
+            state.scan.as_ref().map(|result| result.pending_files).unwrap_or(0)
+        };
+        // A large first history is read in several runs; continue right away until it is done.
+        if error.is_none() && pending > 0 {
+            let worker = self.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(1));
+                worker.sync();
+            });
+        }
+        self.publish()
+    }
+
+    fn poll_sign_in(self: Arc<Self>, flow: DeviceFlow) {
+        let current = |worker: &Worker| worker.lock().device_flow.as_ref().map(|known| known.id) == Some(flow.id);
+        let mut interval = flow.interval_ms;
+        while current(&self) && now_ms() < flow.expires_at {
+            thread::sleep(Duration::from_millis(interval));
+            if !current(&self) {
+                return;
+            }
+            let body = json!({ "device_code": flow.device_code, "provider": flow.provider, "link": flow.link });
+            let reply = match flow.link {
+                true => self.signed_in().and_then(|token| request("POST", "/v1/auth/token", Some(&token), Some(body))),
+                false => request("POST", "/v1/auth/token", None, Some(body)),
+            };
+            let reply = match reply {
+                Ok(reply) => reply,
+                Err(failure) => {
+                    self.lock().error = Some(failure.message);
+                    break;
+                }
+            };
+            let status = reply["status"].as_str().unwrap_or_default();
+            if status == "slow_down" {
+                interval += 5000;
+            }
+            // Linking: the sign-in was added, or it has its own account, which the owner may merge in.
+            if status == "linked" || status == "in_use" {
+                {
+                    let mut state = self.lock();
+                    if status == "in_use" {
+                        let field = |name: &str| reply[name].as_str().unwrap_or_default().to_string();
+                        state.pending_merge = Some((field("login"), field("merge_token")));
+                    }
+                    state.device_flow = None;
+                }
+                if let Err(failure) = self.signed_in().and_then(|token| self.load_account(&token)) {
+                    self.lock().error = Some(failure.message);
+                }
+                break;
+            }
+            if let ("ok", Some(token)) = (status, reply["token"].as_str()) {
+                self.secrets.set(TOKEN_KEY, token);
+                self.storage.delete(HERDR_SESSION_OFF_KEY);
+                self.lock().device_flow = None;
+                self.sync();
+                return;
+            }
+            if status == "expired" || status == "denied" {
+                break;
+            }
+        }
+        if current(&self) {
+            self.lock().device_flow = None;
+        }
+        self.publish();
+    }
+
+    fn fetch_board(&self, input: &Value) -> Result<Value, ApiError> {
+        let text = |name: &str| input[name].as_str().unwrap_or_default().to_string();
+        // Servers from before every maker had a board call GPT "codex"; newer ones accept that name too.
+        let family = match text("family").as_str() {
+            "gpt" => "codex".to_string(),
+            family => family.to_string(),
+        };
+        let mut pairs = vec![("period", text("period")), ("family", family), ("metric", text("metric"))];
+        if !text("date").is_empty() {
+            pairs.push(("date", text("date")));
+        }
+        if !input["league"].is_null() {
+            let path = format!("/v1/leagues/{}/board?{}", input["league"], query(&pairs));
+            let reply = request("GET", &path, Some(&self.signed_in()?), None)?;
+            return Ok(json!({
+                "periodFrom": reply["period"]["from"],
+                "periodTo": reply["period"]["to"],
+                "participants": reply["participants"],
+                "entries": entries_of(&reply["entries"]),
+                "countries": [],
+                "mine": standing_of(&reply["mine"]),
+                "thresholds": null,
+            }));
+        }
+        if !text("country").is_empty() {
+            pairs.push(("country", text("country")));
+        }
+        let query = query(&pairs);
+        let token = self.token();
+        let (board, mine) = thread::scope(|scope| {
+            let mine = scope.spawn(|| token.as_deref().and_then(|token| request("GET", &format!("/v1/me?{query}"), Some(token), None).ok()));
+            let board = request("GET", &format!("/v1/leaderboard?{query}"), None, None);
+            (board, mine.join().ok().flatten())
+        });
+        let board = board?;
+        Ok(json!({
+            "periodFrom": board["period"]["from"],
+            "periodTo": board["period"]["to"],
+            "participants": board["participants"],
+            "entries": entries_of(&board["entries"]),
+            // Absent on servers from before country boards and token thresholds.
+            "countries": or(&board["countries"], json!([])),
+            "mine": mine.as_ref().map(standing_of),
+            "thresholds": board["thresholds"],
+        }))
+    }
+
+    /// Makes, joins or renames a league; refusals the panel words itself come back as their code.
+    fn league_request(&self, method: &str, path: &str, body: Value) -> Result<Value, String> {
+        match request(method, path, Some(&self.signed_in()?), Some(body)) {
+            Ok(reply) => Ok(league_of(&reply["league"])),
+            Err(failure) if LEAGUE_REFUSALS.contains(&failure.code.as_str()) => Err(failure.code),
+            Err(failure) => Err(failure.message),
+        }
+    }
+
+    fn countries(&self, input: &Value) -> Result<Value, ApiError> {
+        let mut pairs = vec![("period", input["period"].as_str().unwrap_or_default().to_string())];
+        if let Some(date) = input["date"].as_str().filter(|date| !date.is_empty()) {
+            pairs.push(("date", date.to_string()));
+        }
+        let reply = request("GET", &format!("/v1/countries?{}", query(&pairs)), None, None)?;
+        let countries: Vec<Value> = reply["countries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|entry| {
+                let families: Map<String, Value> = entry["families"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(family, side)| (family.clone(), json!({ "tokens": side["tokens"], "cost": side["cost_usd"] })))
+                    .collect();
+                json!({ "rank": entry["rank"], "country": entry["country"], "members": entry["members"], "tokens": entry["tokens"], "cost": entry["cost_usd"], "families": families })
+            })
+            .collect();
+        Ok(json!({ "periodFrom": reply["period"]["from"], "periodTo": reply["period"]["to"], "minMembers": reply["min_members"], "countries": countries }))
+    }
+
+    /// Fetches each picture once; GitHub avatars are asked for at 96 px, which is plenty for the panel.
+    fn avatars(&self, urls: &[String]) -> Value {
+        let wanted: Vec<&String> = urls.iter().take(120).filter(|url| url.starts_with("https://")).collect();
+        let missing: Vec<&String> = {
+            let state = self.lock();
+            wanted.iter().copied().filter(|url| !state.avatars.contains_key(*url)).collect()
+        };
+        let fetched: Vec<(String, String)> = thread::scope(|scope| {
+            let workers: Vec<_> = missing
+                .chunks(missing.len().div_ceil(8).max(1))
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        chunk
+                            .iter()
+                            .filter_map(|url| {
+                                let sized = match url.starts_with("https://avatars.githubusercontent.com/") {
+                                    true => format!("{url}{}s=96", if url.contains('?') { "&" } else { "?" }),
+                                    false => url.to_string(),
+                                };
+                                fetch_picture(&sized).map(|picture| (url.to_string(), picture))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            workers.into_iter().flat_map(|worker| worker.join().unwrap_or_default()).collect()
+        });
+        let mut state = self.lock();
+        for (url, picture) in fetched {
+            if state.avatars.len() >= MAX_CACHED_AVATARS {
+                if let Some(oldest) = state.avatar_order.pop_front() {
+                    state.avatars.remove(&oldest);
+                }
+            }
+            state.avatar_order.push_back(url.clone());
+            state.avatars.insert(url, picture);
+        }
+        let answer: Map<String, Value> = wanted.iter().filter_map(|url| state.avatars.get(*url).map(|picture| ((*url).clone(), picture.clone().into()))).collect();
+        Value::Object(answer)
+    }
+
+    /// Answers one panel request (the names in src/protocol.ts).
+    pub fn handle(self: &Arc<Self>, name: &str, input: Value) -> Result<Value, String> {
+        let text = |field: &str| input[field].as_str().unwrap_or_default().to_string();
+        match name {
+            "overview.get" => Ok(self.overview()),
+            "overview.refresh" => Ok(self.sync()),
+            "board.get" => Ok(self.fetch_board(&input)?),
+            "countries.get" => Ok(self.countries(&input)?),
+            "leagues.get" => {
+                let reply = request("GET", "/v1/leagues", Some(&self.signed_in()?), None)?;
+                Ok(Value::Array(reply["leagues"].as_array().into_iter().flatten().map(league_of).collect()))
+            }
+            "seasons.get" => {
+                let seasons = match request("GET", "/v1/me/seasons", Some(&self.signed_in()?), None) {
+                    Ok(reply) => reply["seasons"].as_array().cloned().unwrap_or_default(),
+                    // Servers from before seasons were saved.
+                    Err(failure) if failure.status == 404 => Vec::new(),
+                    Err(failure) => return Err(failure.message),
+                };
+                let seasons = seasons.iter().map(|season| json!({ "season": season["season"], "rank": season["rank"], "participants": season["participants"], "tier": season["tier"] }));
+                Ok(Value::Array(seasons.collect()))
+            }
+            "league.create" => self.league_request("POST", "/v1/leagues", json!({ "name": input["name"] })),
+            "league.join" => self.league_request("POST", "/v1/leagues/join", json!({ "code": input["code"] })),
+            "league.rename" => self.league_request("PATCH", &format!("/v1/leagues/{}", input["id"]), json!({ "name": input["name"] })),
+            "league.leave" => {
+                request("DELETE", &format!("/v1/leagues/{}", input["id"]), Some(&self.signed_in()?), None)?;
+                Ok(Value::Null)
+            }
+            "auth.start" => {
+                let provider = text("provider");
+                let reply = request("POST", "/v1/auth/device", None, Some(json!({ "provider": provider })))?;
+                let flow = {
+                    let mut state = self.lock();
+                    state.next_flow += 1;
+                    let flow = DeviceFlow {
+                        id: state.next_flow,
+                        provider,
+                        link: input["link"].as_bool().unwrap_or(false),
+                        device_code: reply["device_code"].as_str().unwrap_or_default().into(),
+                        user_code: reply["user_code"].as_str().unwrap_or_default().into(),
+                        url: reply["verification_uri"].as_str().unwrap_or_default().into(),
+                        expires_at: now_ms() + reply["expires_in"].as_i64().unwrap_or(900) * 1000,
+                        interval_ms: reply["interval"].as_u64().unwrap_or(5).max(5) * 1000,
+                    };
+                    state.device_flow = Some(flow.clone());
+                    flow
+                };
+                let worker = self.clone();
+                thread::spawn(move || worker.poll_sign_in(flow));
+                Ok(self.publish())
+            }
+            "auth.cancel" => {
+                self.lock().device_flow = None;
+                Ok(self.publish())
+            }
+            "merge.confirm" => {
+                let Some((_, merge_token)) = self.lock().pending_merge.clone() else { return Ok(self.publish()) };
+                request("POST", "/v1/me/merge", Some(&self.signed_in()?), Some(json!({ "merge_token": merge_token })))?;
+                self.lock().pending_merge = None;
+                // The merged account's totals changed; syncing reloads them and the rank.
+                Ok(self.sync())
+            }
+            "merge.cancel" => {
+                self.lock().pending_merge = None;
+                Ok(self.publish())
+            }
+            "login.set" => {
+                let token = self.signed_in()?;
+                match request("PATCH", "/v1/me", Some(&token), Some(json!({ "login": input["login"] }))) {
+                    // The panel words these two itself.
+                    Err(failure) if failure.code == "login_taken" || failure.code == "bad_login" => return Err(failure.code),
+                    Err(failure) => return Err(failure.message),
+                    Ok(_) => {}
+                }
+                self.load_account(&token)?;
+                Ok(self.publish())
+            }
+            "identity.remove" => {
+                let token = self.signed_in()?;
+                let path = format!("/v1/me/identities/{}/{}", encode(&text("provider")), encode(&text("subject")));
+                request("DELETE", &path, Some(&token), None)?;
+                self.load_account(&token)?;
+                Ok(self.publish())
+            }
+            "auth.signOut" => {
+                // Only the app's own session is ended on the server; a borrowed herdr session keeps working in herdr.
+                if let Some(own) = self.secrets.get(TOKEN_KEY) {
+                    let _ = request("POST", "/v1/auth/logout", Some(&own), None);
+                }
+                self.storage.set(HERDR_SESSION_OFF_KEY, true.into());
+                self.forget_account();
+                self.lock().device_flow = None;
+                Ok(self.publish())
+            }
+            "account.set" => {
+                let fields = [("listed", "listed"), ("shareCommits", "share_commits"), ("shareCountry", "share_country"), ("showFlag", "show_flag")];
+                let body: Map<String, Value> = fields.iter().filter_map(|(field, server)| input[*field].as_bool().map(|on| (server.to_string(), on.into()))).collect();
+                request("PATCH", "/v1/me", Some(&self.signed_in()?), Some(Value::Object(body)))?;
+                if let Some(account) = self.lock().account.as_mut() {
+                    for (field, _) in fields {
+                        if let Some(on) = input[field].as_bool() {
+                            account[field] = on.into();
+                        }
+                    }
+                    // The server forgets the country when sharing is turned off and records it again on the next upload.
+                    if input["shareCountry"] == false {
+                        account["country"] = Value::Null;
+                    }
+                }
+                // Turning commit sharing back on has to send the commits again.
+                if input["shareCommits"] == true {
+                    self.storage.delete(UPLOADED_KEY);
+                }
+                Ok(self.publish())
+            }
+            "language.set" => {
+                self.lock().texts = texts_for(match_language(&text("language")));
+                self.storage.set(LANGUAGE_KEY, input["language"].clone());
+                self.publish();
+                Ok(Value::Null)
+            }
+            "avatar.set" | "avatar.upload" => {
+                let token = self.signed_in()?;
+                match name {
+                    "avatar.set" => request("PATCH", "/v1/me", Some(&token), Some(json!({ "avatar": input["choice"] })))?,
+                    _ => request("PUT", "/v1/me/avatar", Some(&token), Some(json!({ "image": input["image"] })))?,
+                };
+                self.load_account(&token)?;
+                Ok(self.publish())
+            }
+            "avatars.get" => {
+                let urls: Vec<String> = input["urls"].as_array().into_iter().flatten().filter_map(|url| url.as_str().map(String::from)).collect();
+                Ok(self.avatars(&urls))
+            }
+            "alerts.set" => {
+                let on = input["on"].as_bool().unwrap_or(true);
+                self.lock().alerts = on;
+                self.storage.set(ALERTS_KEY, on.into());
+                Ok(self.publish())
+            }
+            "account.delete" => {
+                request("DELETE", "/v1/me", Some(&self.signed_in()?), None)?;
+                self.forget_account();
+                Ok(self.publish())
+            }
+            _ => Err(format!("No such request: {name}")),
+        }
+    }
+}
+
+fn add_usage(list: &mut Vec<(Maker, i64, f64)>, family: Maker, tokens: i64, cost: f64) {
+    match list.iter_mut().find(|known| known.0 == family) {
+        Some(known) => {
+            known.1 += tokens;
+            known.2 += cost;
+        }
+        None => list.push((family, tokens, cost)),
+    }
+}

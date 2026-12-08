@@ -8,29 +8,30 @@ AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the s
 
 - **Menu bar / tray**: today's tokens, cost and this week's rank. Click it to open the panel under the icon. Right-click for Refresh, Reset window size, Open at login and Quit.
 - **Window size**: drag the window's edges to make it taller or wider (up to the screen's height); it opens at that size next time.
-- **Updates**: the app looks for a new release at start and every 6 hours, downloads it in the background and installs it when you quit. When one is ready, the tray menu offers Restart to update. On Linux the AppImage updates itself and the .deb asks for your password to install. Versions before 1.2.0 have no updater, so install 1.2.0 once by hand.
+- **Updates**: the app looks for a new release at start and every 6 hours, downloads it in the background and installs it when you quit. When one is ready, the tray menu offers Restart to update. Versions before 1.2.0 have no updater, so install a newer version once by hand.
 - **Panel**: Usage, Ranking (people, countries and the world map, and private leagues) and Settings.
 - **One machine, one count**: it reuses the machine id and log ledger of the Orca plugin and the Herdr mod, so running them side by side does not count usage twice.
 
 ## How it is built
 
-`npm run build` bundles the worker (`src/worker.ts`: it reads the AI tools' logs, totals them and talks to the server) and copies the panel (`panel/`) into `build/`. Both came from the Orca plugin and still use its small host API, which the app stands in for:
+A [Tauri](https://tauri.app) app in Rust, showing the panel in the system's web view (WebKit on macOS and Linux, WebView2 on Windows).
 
-- `app/main.cjs` creates the tray and the window and stands in for Orca: storage and secrets (encrypted with the OS key store), the status bar item (menu bar text and tooltip) and notifications.
-- `app/worker-host.cjs` runs the worker in an Electron utility process, as Orca does, so reading large logs never blocks the window.
-- `app/preload.cjs` gives the panel the `orca` object it expects. `app/theme.css` supplies Orca's theme variables in light and dark.
+- `engine/` reads the AI tools' logs (Claude Code and Cowork, Codex, OpenCode, Gemini CLI, Qwen Code and Aside) and git history, totals them per UTC day (`scan.rs`) and prices them with the server's table (`pricing.rs`). `cargo run --release --bin lot-scan` prints one scan as JSON.
+- `src-tauri/` is the app: the tray and the window (`main.rs`), and the worker (`worker.rs`), which scans, uploads day totals to the ranking server, keeps the menu bar text current and answers the panel. Each scan runs in a short-lived copy of the app (`--scan`), so the memory it needs is given back when it ends. Settings are a JSON file in the app's data folder; the session is in the system's key store.
+- `panel/` is the window's page, from the Orca plugin. `npm run build` copies it to `build/panel` with `app/bridge.js`, which gives it the `orca` object it was written against, and `app/theme.css`, Orca's theme variables in light and dark.
+
+Versions up to 1.6.1 were an Electron app. They update to this one: the release carries their update files (`latest*.yml`) pointing at this app's files. Settings and the log ledger carry over; on Windows the session does too and the old installation is removed (`src-tauri/windows/hooks.nsh`), while on macOS and Linux people sign in once more.
 
 ## Develop
 
 ```sh
 npm install
-npm start                                   # build and run
-APPLE_KEYCHAIN_PROFILE=<notarytool profile> npm run dist -- --mac dmg --arm64 --x64   # signed and notarized
-npm run dist -- --win zip --x64             # Windows zip; the installer is built by .github/workflows/windows.yml
+npm start                                                   # build and run
+APPLE_KEYCHAIN_PROFILE=<notarytool profile> scripts/release-mac.sh   # signed and notarized Mac files in dist/
 ```
 
-The macOS build is signed with the Developer ID certificate in the keychain and notarized with a `notarytool` keychain profile (`xcrun notarytool store-credentials`). Pushing a `v*` tag builds the Windows installer on a Windows runner and the Linux AppImage and .deb on Linux runners (`.github/workflows/linux.yml`), and attaches them to that release.
+Building needs Rust and Node.js, and on Linux the libraries in `.github/workflows/release.yml`.
 
-A release has to carry the update files, or installed apps do not see it: attach the Mac DMGs, ZIPs, block maps and `latest-mac.yml` from `dist/` when creating the release. The workflows add `latest.yml` and `latest-linux*.yml` themselves.
+To release: set the version in `package.json`, run `scripts/release-mac.sh`, push a `v*` tag and create its release with the files from `dist/` (DMGs, ZIPs, `.app.tar.gz` and their `.sig`). The tag builds the Windows installers and the Linux AppImages and .debs (`.github/workflows/release.yml`), attaches them, and then writes the update files: `latest.json` for this app and `latest*.yml` for the Electron versions. Updates are signed with the key whose public half is in `src-tauri/tauri.conf.json`; the workflow reads the private key from the `TAURI_SIGNING_PRIVATE_KEY` secret.
 
 On Linux the tray icon needs a desktop with a system tray: KDE, Xfce and Cinnamon have one, and GNOME needs the AppIndicator extension (installed by default on Ubuntu). Linux trays open a menu instead of the window, so the window opens from Open League of Tokens and appears at the top right of the screen.

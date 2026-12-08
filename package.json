@@ -2,83 +2,18 @@
   "name": "league-of-tokens",
   "productName": "League of Tokens",
   "version": "1.6.1",
+  "private": true,
   "description": "League of Tokens: AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows, Linux).",
   "license": "MIT",
   "author": "quddlr9015 <quddlr9015@users.noreply.github.com>",
   "homepage": "https://leagueoftokens.kohanacloud.com",
-  "main": "app/main.cjs",
+  "repository": "https://github.com/quddlr9015/league-of-tokens",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --publish never"
+    "start": "tauri dev",
+    "dist": "tauri build"
   },
   "devDependencies": {
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2"
-  },
-  "build": {
-    "appId": "com.quddlr9015.league-of-tokens",
-    "productName": "League of Tokens",
-    "files": [
-      "app/**",
-      "build/**",
-      "package.json"
-    ],
-    "mac": {
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
-      ],
-      "category": "public.app-category.developer-tools",
-      "icon": "app/icon.png",
-      "extendInfo": {
-        "LSUIElement": true
-      },
-      "notarize": true,
-      "hardenedRuntime": true
-    },
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
-        }
-      ],
-      "icon": "app/icon.png"
-    },
-    "linux": {
-      "target": [
-        "AppImage",
-        "deb"
-      ],
-      "category": "Development",
-      "icon": "app/icon.png",
-      "synopsis": "AI token usage and leaderboards in the system tray"
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false
-    },
-    "artifactName": "League-of-Tokens-${version}-${os}-${arch}.${ext}"
-  },
-  "repository": "https://github.com/quddlr9015/league-of-tokens",
-  "dependencies": {
-    "electron-updater": "^6.8.11"
+    "@tauri-apps/cli": "^2.13.0"
   }
 }

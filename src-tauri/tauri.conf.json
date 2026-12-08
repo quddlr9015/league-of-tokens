@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "League of Tokens",
+  "version": "../package.json",
+  "identifier": "com.quddlr9015.league-of-tokens",
+  "build": {
+    "frontendDist": "../build/panel",
+    "beforeBuildCommand": "node scripts/build.mjs",
+    "beforeDevCommand": "node scripts/build.mjs"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis", "appimage", "deb"],
+    "category": "DeveloperTool",
+    "shortDescription": "AI token usage and leaderboards in the system tray",
+    "copyright": "quddlr9015",
+    "createUpdaterArtifacts": true,
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU3QUM2NDQxQUUyQTU4MTcKUldRWFdDcXVRV1NzVjFUS0wzRGdvTFB4WnpYbUx0MFJxZzFwaXhXMDBvTGVIbVpYNEx6SXBBdVYK",
+      "endpoints": ["https://github.com/quddlr9015/league-of-tokens/releases/latest/download/latest.json"]
+    }
+  }
+}

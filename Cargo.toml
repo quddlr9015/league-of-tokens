@@ -1,0 +1,11 @@
+# The engine (engine/: reading the AI tools' logs, pricing) and the desktop app (src-tauri/), built together.
+[workspace]
+members = ["engine", "src-tauri"]
+resolver = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

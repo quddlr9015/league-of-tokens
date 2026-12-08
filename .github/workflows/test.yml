@@ -1,0 +1,85 @@
+# On branches other than main: builds the app for Linux, and checks on Windows that an installed Electron version
+# (1.6.1) moves to this app as its update would, keeping its sign-in and open at login, and leaves one app installed.
+name: Test
+on:
+  push:
+    branches: ['**', '!main']
+    paths: ['src-tauri/**', 'engine/**', 'panel/**', 'app/**', '.github/workflows/test.yml']
+  workflow_dispatch:
+jobs:
+  linux-build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev patchelf xdg-utils
+          npm ci
+          npx tauri build --bundles appimage,deb --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+  windows-migration:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build this app's installer
+        shell: bash
+        run: |
+          npm ci
+          npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Install 1.6.1 and give it a session and open at login, as it stores them
+        run: |
+          gh release download v1.6.1 -R ${{ github.repository }} -p 'League-of-Tokens-1.6.1-win-x64.exe' -O old.exe
+          Start-Process .\old.exe -ArgumentList '/S' -Wait
+          Get-Process 'League of Tokens' -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\league-of-tokens\Uninstall League of Tokens.exe")) { throw 'The Electron version is not installed.' }
+          # Electron itself encrypts the session with safeStorage, under the app's name, as 1.6.1 does.
+          New-Item -ItemType Directory electron-session | Out-Null
+          Set-Location electron-session
+          '{"name":"league-of-tokens","productName":"League of Tokens","main":"main.js"}' | Set-Content package.json
+          @'
+          const { app, safeStorage } = require('electron')
+          const { writeFileSync } = require('node:fs')
+          const { join } = require('node:path')
+          app.whenReady().then(() => {
+            const sealed = safeStorage.encryptString('migration-test-token').toString('base64')
+            writeFileSync(join(app.getPath('userData'), 'secrets.json'), JSON.stringify({ 'session-token': sealed }))
+            app.setLoginItemSettings({ openAtLogin: true, name: 'electron.app.League of Tokens' })
+            app.quit()
+          })
+          '@ | Set-Content main.js
+          npm install --no-save electron@45 | Out-Null
+          npx electron . | Out-Null
+          Get-Content "$env:APPDATA\League of Tokens\secrets.json"
+          reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+      - name: Install this app as the Electron version's updater does
+        run: |
+          $installer = Get-ChildItem target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
+          Start-Process $installer.FullName -ArgumentList '--updated', '/S', '--force-run' -Wait
+          Start-Sleep -Seconds 30
+      - name: Check
+        run: |
+          $failures = @()
+          if (Test-Path "$env:LOCALAPPDATA\Programs\league-of-tokens") { $failures += 'The Electron version is still installed.' }
+          $app = Get-Process | Where-Object { $_.Path -and $_.Path -notlike '*electron-session*' -and $_.Path -like '*League of Tokens*' }
+          if (-not $app) { $failures += 'The app did not start after installing.' } else { "Running: $($app.Path)" }
+          if (-not ((cmdkey /list) -match 'session-token.League of Tokens')) { $failures += 'The session did not carry over.' }
+          $run = reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+          $run
+          if ($run -match 'electron.app.League of Tokens') { $failures += 'The old open-at-login entry is still there.' }
+          if (-not ($run -match 'League of Tokens')) { $failures += 'Open at login did not carry over.' }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\League of Tokens.lnk")) { $failures += 'The Start menu shortcut is missing.' }
+          if ($failures) { $failures; exit 1 }
+          'The Electron version moved to this app.'

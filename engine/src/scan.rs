@@ -1,0 +1,988 @@
+//! Reads the usage logs AI coding tools keep on this machine (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code
+//! and Aside) and git history, and totals them per UTC day. It keeps the ledger file and keys of the TypeScript engine
+//! it replaces, so an update picks up where the last scan stopped.
+use crate::pricing::{model_maker, Maker};
+use base64::Engine;
+use chrono::{DateTime, Utc};
+use memchr::memmem;
+use rayon::prelude::*;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const WINDOW_DAYS: i64 = 40;
+const KEEP_DAYS: i64 = 60;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// A first scan of a large history takes several runs; each run stops reading logs after this long.
+const SCAN_BUDGET: Duration = Duration::from_secs(6 * 60);
+const SAVE_EVERY_FILES: usize = 2000;
+
+/// day, provider, model, bucket, input, cache_read, cache_write_5m, cache_write_1h, output, total
+type LedgerRow = (String, String, String, u8, i64, i64, i64, i64, i64, i64);
+
+#[derive(Default, Serialize, Deserialize)]
+struct Ledger {
+    #[serde(default)]
+    rows: HashMap<String, LedgerRow>,
+    /// How far each log has been read, in bytes; logs only grow, so the next read starts there.
+    #[serde(default)]
+    files: HashMap<String, u64>,
+    /// Where each Codex log was when last read: its session, model and last usage line, for picking up after it.
+    #[serde(default, rename = "codexStates")]
+    codex_states: HashMap<String, (String, String, String)>,
+    /// Left empty: ledgers from before kept every working folder seen, which grew to tens of megabytes.
+    #[serde(default)]
+    cwds: Vec<String>,
+    /// Shared git directories of those repositories.
+    #[serde(default)]
+    repos: Vec<String>,
+    /// Size and modification time of each database last read whole (OpenCode), to skip unchanged ones.
+    #[serde(default)]
+    sources: HashMap<String, String>,
+}
+
+/// One day's usage of one model from one tool, in one prompt-size bucket.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UsageRow {
+    pub provider: String,
+    pub model: String,
+    pub bucket: u8,
+    pub input: i64,
+    pub cache_read: i64,
+    pub cache_write_5m: i64,
+    pub cache_write_1h: i64,
+    pub output: i64,
+}
+
+impl UsageRow {
+    pub fn total_tokens(&self) -> i64 {
+        self.input + self.cache_read + self.cache_write_5m + self.cache_write_1h + self.output
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DayTotals {
+    pub usage: Vec<UsageRow>,
+    pub commits: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    pub days: BTreeMap<String, DayTotals>,
+    pub device_id: String,
+    pub pending_files: usize,
+}
+
+/// What reading one log found; it joins the ledger once every log of the batch is read.
+#[derive(Default)]
+struct FileRead {
+    rows: Vec<(String, LedgerRow)>,
+    cwds: Vec<String>,
+    codex_state: Option<(String, String, String)>,
+}
+
+static SCANNING: Mutex<()> = Mutex::new(());
+static PATH_DAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[/\\](\d{4})[/\\](\d{2})[/\\](\d{2})[/\\]").unwrap());
+static GEMINI_SESSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"session-(.+)\.jsonl?$").unwrap());
+static GEMINI_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^session-.*\.jsonl?$").unwrap());
+static GIT_POINTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^gitdir: (.+)$").unwrap());
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+fn home() -> PathBuf {
+    dirs::home_dir().unwrap_or_default()
+}
+
+/// The engine's state folder; LOT_STATE_DIR moves it, for comparing engines without touching the real one.
+pub fn state_dir() -> PathBuf {
+    env("LOT_STATE_DIR").map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("state").join("ai-token-ranking"))
+}
+
+/// The herdr mod keeps its machine id here. Sharing it makes the server treat both as one machine.
+pub fn herdr_state_dir() -> PathBuf {
+    home().join(".local").join("state").join("herdr-token-rank")
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
+}
+
+pub fn utc_day(ms: i64) -> String {
+    DateTime::<Utc>::from_timestamp_millis(ms).map(|time| time.format("%Y-%m-%d").to_string()).unwrap_or_default()
+}
+
+fn is_day(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 10
+        && bytes.iter().enumerate().all(|(index, byte)| if index == 4 || index == 7 { *byte == b'-' } else { byte.is_ascii_digit() })
+}
+
+fn bucket_of(prompt: i64) -> u8 {
+    match prompt {
+        p if p > 272_000 => 3,
+        p if p > 200_000 => 2,
+        p if p > 100_000 => 1,
+        _ => 0,
+    }
+}
+
+/// JavaScript truthiness, which the log formats were first read with.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// A token count, or 0 when it is missing.
+fn count(value: &Value) -> i64 {
+    match value {
+        Value::Number(number) => number.as_i64().unwrap_or_else(|| number.as_f64().unwrap_or(0.0) as i64),
+        _ => 0,
+    }
+}
+
+fn number_text(number: &serde_json::Number) -> String {
+    if let Some(whole) = number.as_i64() {
+        return whole.to_string();
+    }
+    if let Some(whole) = number.as_u64() {
+        return whole.to_string();
+    }
+    let value = number.as_f64().unwrap_or(0.0);
+    if value.fract() == 0.0 && value.abs() < 1e21 {
+        format!("{value:.0}")
+    } else {
+        value.to_string()
+    }
+}
+
+/// A value as JavaScript's String() writes it, for the parts of a key.
+fn text_of(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number_text(number),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Null => "null".into(),
+        Value::Array(_) | Value::Object(_) => "[object Object]".into(),
+    }
+}
+
+/// A missing value as 0, the rest as text: one part of a Codex request's signature.
+fn count_text(value: &Value) -> String {
+    if value.is_null() {
+        "0".into()
+    } else {
+        text_of(value)
+    }
+}
+
+/// The first ten characters of a timestamp string, which hold its day.
+fn day_of(value: &Value) -> String {
+    value.as_str().map(|text| text.chars().take(10).collect()).unwrap_or_default()
+}
+
+/// A row for the ledger, or None when it has no tokens.
+fn usage_row(key: String, day: String, provider: &str, model: String, prompt: i64, parts: [i64; 5]) -> Option<(String, LedgerRow)> {
+    let total: i64 = parts.iter().sum();
+    let [input, cache_read, write_5m, write_1h, output] = parts;
+    (total > 0).then(|| (key, (day, provider.to_string(), model, bucket_of(prompt), input, cache_read, write_5m, write_1h, output, total)))
+}
+
+/// A streamed request is written more than once; the largest total is the finished one.
+fn add_row(rows: &mut HashMap<String, LedgerRow>, key: String, row: LedgerRow) {
+    if rows.get(&key).is_some_and(|known| known.9 >= row.9) {
+        return;
+    }
+    rows.insert(key, row);
+}
+
+fn read_claude_line(line: &str, found: &mut FileRead) {
+    if !line.contains("\"usage\"") || !line.contains("\"assistant\"") {
+        return;
+    }
+    let Ok(entry) = serde_json::from_str::<Value>(line) else { return };
+    let message = &entry["message"];
+    let usage = &message["usage"];
+    if entry["type"] != "assistant" || !truthy(usage) || !truthy(&message["id"]) || !truthy(&message["model"]) || message["model"] == "<synthetic>" {
+        return;
+    }
+    let day = day_of(&entry["timestamp"]);
+    if !is_day(&day) {
+        return;
+    }
+    if let Some(cwd) = entry["cwd"].as_str() {
+        found.cwds.push(cwd.to_string());
+    }
+    let input = count(&usage["input_tokens"]);
+    let cache_read = count(&usage["cache_read_input_tokens"]);
+    let created = count(&usage["cache_creation_input_tokens"]);
+    let mut write_5m = count(&usage["cache_creation"]["ephemeral_5m_input_tokens"]);
+    let write_1h = count(&usage["cache_creation"]["ephemeral_1h_input_tokens"]);
+    if write_5m + write_1h == 0 {
+        write_5m = created;
+    }
+    let request = if entry["requestId"].is_null() { String::new() } else { text_of(&entry["requestId"]) };
+    let key = format!("c|{}|{}", text_of(&message["id"]), request);
+    let parts = [input, cache_read, write_5m, write_1h, count(&usage["output_tokens"])];
+    found.rows.extend(usage_row(key, day, "claude", text_of(&message["model"]), input + cache_read + write_5m + write_1h, parts));
+}
+
+#[derive(Default)]
+struct CodexState {
+    session: String,
+    model: String,
+    previous: String,
+    path_day: String,
+}
+
+fn read_codex_line(line: &str, state: &mut CodexState, found: &mut FileRead) {
+    let is_meta = line.contains("\"session_meta\"");
+    let is_context = line.contains("\"turn_context\"");
+    let is_count = line.contains("\"token_count\"");
+    if !is_meta && !is_context && !is_count {
+        return;
+    }
+    let Ok(entry) = serde_json::from_str::<Value>(line) else { return };
+    let payload = &entry["payload"];
+    if entry["type"] == "session_meta" {
+        if truthy(&payload["id"]) {
+            state.session = text_of(&payload["id"]);
+        }
+        return;
+    }
+    if entry["type"] == "turn_context" {
+        if truthy(&payload["model"]) {
+            state.model = text_of(&payload["model"]);
+        }
+        if let Some(cwd) = payload["cwd"].as_str() {
+            found.cwds.push(cwd.to_string());
+        }
+        return;
+    }
+    if payload["type"] != "token_count" || !truthy(&payload["info"]) {
+        return;
+    }
+    let empty = Value::Object(Default::default());
+    let running = match &payload["info"]["total_token_usage"] {
+        Value::Null => &empty,
+        value => value,
+    };
+    let last = match &payload["info"]["last_token_usage"] {
+        Value::Null => running,
+        value => value,
+    };
+    let request = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "total_tokens"]
+        .map(|field| count_text(&last[field]))
+        .join(",");
+    if request == state.previous {
+        return;
+    }
+    state.previous = request.clone();
+    let mut day = day_of(&entry["timestamp"]);
+    if !is_day(&day) {
+        day = state.path_day.clone();
+    }
+    if !is_day(&day) {
+        return;
+    }
+    let input = count(&last["input_tokens"]);
+    let cached = count(&last["cached_input_tokens"]);
+    let written = count(&last["cache_write_input_tokens"]);
+    let uncached = (input - cached - written).max(0);
+    // A resumed session or a subagent replays its parent's events in a new file: the same session,
+    // model, request and running total produce the same key, so a replay counts once.
+    let running_key = ["input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens"]
+        .map(|field| count_text(&running[field]))
+        .join(",");
+    let key = codex_key(&["x", &state.session, &state.model, &request, &running_key].join("|"));
+    let model = if state.model.is_empty() { "codex".to_string() } else { state.model.clone() };
+    found.rows.extend(usage_row(key, day, "codex", model, input, [uncached, cached, written, 0, count(&last["output_tokens"])]));
+}
+
+/// A Codex request's key, shortened: in full it runs past a hundred characters, and a ledger holds hundreds of
+/// thousands. The full key (x|session|model|request|running) is hashed, so equal keys stay equal.
+fn codex_key(full: &str) -> String {
+    let digest = Sha256::digest(full.as_bytes());
+    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
+    format!("x#{}", &encoded[..22])
+}
+
+/// The start of the line holding byte at. The last read may have caught a line still being written; reading that
+/// line again whole is harmless, since every usage is keyed and counted once.
+fn line_start(file: &mut File, at: u64) -> io::Result<u64> {
+    const CHUNK: u64 = 64 * 1024;
+    let mut chunk = vec![0u8; CHUNK as usize];
+    let mut end = at;
+    while end > 0 && at - end < 4 * 1024 * 1024 {
+        let start = end.saturating_sub(CHUNK);
+        let length = (end - start) as usize;
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut chunk[..length])?;
+        if let Some(newline) = memchr::memrchr(b'\n', &chunk[..length]) {
+            return Ok(start + newline as u64 + 1);
+        }
+        end = start;
+    }
+    Ok(at)
+}
+
+/// A log from byte from on. A compressed log is written once, so it is always read whole.
+fn open_log(path: &Path, from: u64) -> io::Result<Box<dyn Read>> {
+    if path.extension().is_some_and(|extension| extension == "zst") {
+        return Ok(Box::new(zstd::Decoder::new(File::open(path)?)?));
+    }
+    let mut file = File::open(path)?;
+    if from > 0 {
+        let start = line_start(&mut file, from)?;
+        file.seek(SeekFrom::Start(start))?;
+    }
+    Ok(Box::new(file))
+}
+
+/// Calls take with each line holding one of patterns; the rest are skipped without being decoded.
+fn each_line(reader: Box<dyn Read>, patterns: &[&str], mut take: impl FnMut(&str)) -> io::Result<()> {
+    let finders: Vec<memmem::Finder> = patterns.iter().map(|pattern| memmem::Finder::new(pattern.as_bytes())).collect();
+    let mut reader = BufReader::with_capacity(1 << 20, reader);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        let mut end = line.len();
+        while end > 0 && (line[end - 1] == b'\n' || line[end - 1] == b'\r') {
+            end -= 1;
+        }
+        let bytes = &line[..end];
+        if finders.iter().any(|finder| finder.find(bytes).is_some()) {
+            take(&String::from_utf8_lossy(bytes));
+        }
+    }
+}
+
+fn path_day(path: &str) -> Option<String> {
+    PATH_DAY.captures(path).map(|found| format!("{}-{}-{}", &found[1], &found[2], &found[3]))
+}
+
+fn read_log(provider: &str, path: &str, read_to: u64, saved: Option<&(String, String, String)>) -> FileRead {
+    let mut found = FileRead::default();
+    let is_codex = provider == "codex";
+    // A Codex log names its session and model once, near the top, so picking up partway needs them from the last read;
+    // a log last read by a version that did not keep them is read whole once more.
+    let from = if is_codex && saved.is_none() { 0 } else { read_to };
+    let mut state = CodexState { path_day: path_day(path).unwrap_or_default(), ..Default::default() };
+    if let (true, Some((session, model, previous))) = (from > 0, saved) {
+        state.session = session.clone();
+        state.model = model.clone();
+        state.previous = previous.clone();
+    }
+    let patterns: &[&str] = if is_codex { &["\"token_count\"", "\"turn_context\"", "\"session_meta\""] } else { &["\"usage\""] };
+    let read = open_log(Path::new(path), from).and_then(|reader| {
+        each_line(reader, patterns, |line| {
+            if is_codex {
+                read_codex_line(line, &mut state, &mut found)
+            } else {
+                read_claude_line(line, &mut found)
+            }
+        })
+    });
+    if read.is_ok() && is_codex && !path.ends_with(".zst") {
+        found.codex_state = Some((state.session, state.model, state.previous));
+    }
+    found
+}
+
+/// Gemini CLI and Qwen Code (a fork of it) record each chat in <tmp>/<project>/chats/session-*.json or,
+/// in newer versions, .jsonl: a header line, then messages and {"$set": {"messages": [...]}} updates.
+/// Model replies carry tokens: { input, output, cached, thoughts, tool, total }, where input includes the cached part.
+fn read_gemini_session(provider: &str, path: &str) -> FileRead {
+    let mut found = FileRead::default();
+    let Ok(bytes) = fs::read(path) else { return found };
+    let text = String::from_utf8_lossy(&bytes);
+    let mut records = Vec::new();
+    if path.ends_with(".json") {
+        match serde_json::from_str::<Value>(&text) {
+            Ok(record) => records.push(record),
+            Err(_) => return found,
+        }
+    } else {
+        // A line that does not parse is still being written.
+        records.extend(text.split('\n').filter(|line| !line.trim().is_empty()).filter_map(|line| serde_json::from_str::<Value>(line).ok()));
+    }
+    let mut session = GEMINI_SESSION.captures(path).map(|found| found[1].to_string()).unwrap_or_else(|| path.to_string());
+    let mut messages: Vec<&Value> = Vec::new();
+    for record in &records {
+        if let Some(id) = record["sessionId"].as_str() {
+            session = id.to_string();
+        }
+        if let Some(list) = record["messages"].as_array() {
+            messages.extend(list);
+        }
+        if let Some(list) = record["$set"]["messages"].as_array() {
+            messages.extend(list);
+        }
+        if truthy(&record["id"]) && truthy(&record["type"]) {
+            messages.push(record);
+        }
+    }
+    for message in messages {
+        let tokens = &message["tokens"];
+        let day = day_of(&message["timestamp"]);
+        if !(tokens.is_object() || tokens.is_array()) || !truthy(&message["id"]) || !is_day(&day) {
+            continue;
+        }
+        let cached = count(&tokens["cached"]);
+        let uncached = (count(&tokens["input"]) - cached).max(0) + count(&tokens["tool"]);
+        let model = if truthy(&message["model"]) { text_of(&message["model"]) } else { "gemini".into() };
+        let key = format!("g|{}|{}", session, text_of(&message["id"]));
+        let output = count(&tokens["output"]) + count(&tokens["thoughts"]);
+        found.rows.extend(usage_row(key, day, provider, model, uncached + cached, [uncached, cached, 0, 0, output]));
+    }
+    found
+}
+
+/// One Aside reply per line, with usage: { input, output, cacheRead, cacheWrite, totalTokens } where input leaves out
+/// the cached part and output takes in reasoning. Its maker's provider carries it: Claude models under Claude, Gemini
+/// under Gemini, the rest under Codex, which is what most Aside replies are.
+fn read_aside_session(path: &str, from: u64) -> FileRead {
+    let mut found = FileRead::default();
+    let _ = open_log(Path::new(path), from).and_then(|reader| {
+        each_line(reader, &["\"totalTokens\""], |line| {
+            let Ok(message) = serde_json::from_str::<Value>(line) else { return };
+            let usage = &message["usage"];
+            let (Some(model), Some(timestamp)) = (message["model"].as_str(), message["timestamp"].as_f64()) else { return };
+            if message["role"] != "assistant" || !truthy(usage) {
+                return;
+            }
+            let day = utc_day(timestamp as i64);
+            if day.is_empty() {
+                return;
+            }
+            let input = count(&usage["input"]);
+            let cache_read = count(&usage["cacheRead"]);
+            let cache_write = count(&usage["cacheWrite"]);
+            let provider = match model_maker(model) {
+                Maker::Claude => "claude",
+                Maker::Gemini => "gemini",
+                _ => "codex",
+            };
+            let id = match &message["responseId"] {
+                Value::Null => format!("{}:{}", path, text_of(&message["timestamp"])),
+                value => text_of(value),
+            };
+            let parts = [input, cache_read, cache_write, 0, count(&usage["output"])];
+            found.rows.extend(usage_row(format!("a|{id}"), day, provider, model.to_string(), input + cache_read + cache_write, parts));
+        })
+    });
+    found
+}
+
+fn modified_ms(metadata: &fs::Metadata) -> i64 {
+    metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
+}
+
+/// OpenCode keeps every message in a SQLite database; assistant messages carry modelID and
+/// tokens: { input, output, reasoning, cache: { read, write } }, with input excluding the cache.
+/// It is read only when the database (or its write-ahead log) changed since the last scan.
+fn read_opencode(ledger: &mut Ledger, modified_after: i64, cwds: &mut HashSet<String>) {
+    let data_home = env("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("share"));
+    let database = data_home.join("opencode").join("opencode.db");
+    let signature_of = |path: PathBuf| fs::metadata(path).map(|info| format!("{}:{}", info.len(), modified_ms(&info))).unwrap_or_default();
+    let main = signature_of(database.clone());
+    if main.is_empty() {
+        return;
+    }
+    let signature = format!("{}|{}", main, signature_of(PathBuf::from(format!("{}-wal", database.display()))));
+    let key = format!("opencode:{}", database.display());
+    if ledger.sources.get(&key) == Some(&signature) {
+        return;
+    }
+    let query = format!(
+        "SELECT id, json_extract(data, '$.modelID') AS model, json_extract(data, '$.time.created') AS created, \
+         json_extract(data, '$.path.cwd') AS cwd, json_extract(data, '$.tokens') AS tokens FROM message \
+         WHERE json_extract(data, '$.role') = 'assistant' AND time_created >= {modified_after}"
+    );
+    let read = || -> rusqlite::Result<Vec<[rusqlite::types::Value; 5]>> {
+        let connection = rusqlite::Connection::open_with_flags(&database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        connection.busy_timeout(Duration::from_secs(2))?;
+        let mut statement = connection.prepare(&query)?;
+        let rows = statement.query_map([], |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?]))?;
+        rows.collect()
+    };
+    let Ok(rows) = read() else { return };
+    use rusqlite::types::Value as Sql;
+    let text = |value: &Sql| match value {
+        Sql::Text(text) => Some(text.clone()),
+        Sql::Integer(whole) => Some(whole.to_string()),
+        Sql::Real(real) => Some(real.to_string()),
+        _ => None,
+    };
+    for [id, model, created, cwd, tokens] in &rows {
+        let created = match created {
+            Sql::Integer(whole) => *whole,
+            Sql::Real(real) => *real as i64,
+            _ => continue,
+        };
+        let Sql::Text(tokens) = tokens else { continue };
+        let Ok(tokens) = serde_json::from_str::<Value>(tokens) else { continue };
+        if !truthy(&tokens) {
+            continue;
+        }
+        if let Sql::Text(folder) = cwd {
+            cwds.insert(folder.clone());
+        }
+        let input = count(&tokens["input"]);
+        let cache_read = count(&tokens["cache"]["read"]);
+        let cache_write = count(&tokens["cache"]["write"]);
+        let model = text(model).filter(|name| !name.is_empty() && name != "0").unwrap_or_else(|| "opencode".into());
+        let output = count(&tokens["output"]) + count(&tokens["reasoning"]);
+        let key = format!("o|{}", text(id).unwrap_or_else(|| "null".into()));
+        if let Some((key, row)) = usage_row(key, utc_day(created), "opencode", model, input + cache_read + cache_write, [input, cache_read, cache_write, 0, output]) {
+            add_row(&mut ledger.rows, key, row);
+        }
+    }
+    ledger.sources.insert(key, signature);
+}
+
+struct LogFile {
+    path: String,
+    provider: &'static str,
+    size: u64,
+}
+
+/// Files under root (any depth) ending in .jsonl or .jsonl.zst, modified since modified_after.
+fn jsonl_files(root: &Path, modified_after: i64, provider: &'static str, found: &mut Vec<LogFile>) {
+    let Ok(entries) = fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else { continue };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if kind.is_dir() {
+            jsonl_files(&path, modified_after, provider, found);
+        } else if name.ends_with(".jsonl") || name.ends_with(".jsonl.zst") {
+            if let Ok(info) = fs::metadata(&path) {
+                if modified_ms(&info) >= modified_after {
+                    found.push(LogFile { path: path.to_string_lossy().into_owned(), provider, size: info.len() });
+                }
+            }
+        }
+    }
+}
+
+fn subfolders(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    entries.flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.path()).collect()
+}
+
+fn entry_names(dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+}
+
+fn recent_file(path: PathBuf, modified_after: i64, provider: &'static str) -> Option<LogFile> {
+    let info = fs::metadata(&path).ok()?;
+    (info.is_file() && modified_ms(&info) >= modified_after).then(|| LogFile { path: path.to_string_lossy().into_owned(), provider, size: info.len() })
+}
+
+/// Gemini CLI's and Qwen Code's chats: <root>/<project>/chats/session-*.json(l).
+fn session_files(root: &Path, modified_after: i64, provider: &'static str, found: &mut Vec<LogFile>) {
+    for project in subfolders(root) {
+        let chats = project.join("chats");
+        for name in entry_names(&chats).into_iter().filter(|name| GEMINI_FILE.is_match(name)) {
+            found.extend(recent_file(chats.join(name), modified_after, provider));
+        }
+    }
+}
+
+/// Aside keeps each chat in ~/.aside/u/<account>/sessions/<session>/messages.jsonl. It calls the AI itself with the
+/// user's Claude or ChatGPT subscription or its own credit, so none of it is in Claude Code's or Codex's logs.
+fn aside_files(modified_after: i64) -> Vec<LogFile> {
+    let accounts = home().join(".aside").join("u");
+    let mut found = Vec::new();
+    for account in entry_names(&accounts) {
+        let sessions = accounts.join(account).join("sessions");
+        for session in entry_names(&sessions) {
+            found.extend(recent_file(sessions.join(session).join("messages.jsonl"), modified_after, "codex"));
+        }
+    }
+    found
+}
+
+/// Claude's Cowork runs Claude Code inside a virtual machine and keeps each session's logs, in Claude Code's
+/// format, under <Claude app data>/local-agent-mode-sessions/<account>/<organization>/<session>/.claude/projects.
+/// The session folder also holds audit.jsonl, a second copy of the same replies, so only the projects folder is read.
+fn cowork_project_dirs() -> Vec<PathBuf> {
+    let app_data = if cfg!(target_os = "macos") {
+        home().join("Library").join("Application Support")
+    } else if cfg!(windows) {
+        env("APPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Roaming"))
+    } else {
+        env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"))
+    };
+    let mut found = Vec::new();
+    for account in subfolders(&app_data.join("Claude").join("local-agent-mode-sessions")) {
+        for organization in subfolders(&account) {
+            found.extend(subfolders(&organization).into_iter().map(|session| session.join(".claude").join("projects")));
+        }
+    }
+    found
+}
+
+fn run(command: &str, args: &[String]) -> String {
+    let mut child = Command::new(command);
+    child.args(args).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashing up for each git call from a windowed app.
+        child.creation_flags(0x0800_0000);
+    }
+    match child.output() {
+        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout).into_owned(),
+        _ => String::new(),
+    }
+}
+
+/// A path with . and .. folded away, as Node's path.resolve leaves it.
+fn resolve(base: &Path, path: &str) -> PathBuf {
+    let mut resolved = PathBuf::new();
+    for part in base.join(path).components() {
+        match part {
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::CurDir => {}
+            other => resolved.push(other),
+        }
+    }
+    resolved
+}
+
+/// The shared git directory of each folder, so a repository's worktrees are read once. It is found on disk, from the
+/// .git in the folder or a parent, rather than by asking git: a long history names tens of thousands of folders, and
+/// starting git for each took many minutes.
+fn git_dirs_of(folders: &HashSet<String>) -> Vec<String> {
+    let mut known: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+    let mut found = HashSet::new();
+    for folder in folders {
+        if let Some(git_dir) = common_git_dir(&resolve(&std::env::current_dir().unwrap_or_default(), folder), &mut known) {
+            found.insert(git_dir.to_string_lossy().into_owned());
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// The shared git directory of the repository holding folder, or None; known remembers the folders already looked at.
+fn common_git_dir(folder: &Path, known: &mut HashMap<PathBuf, Option<PathBuf>>) -> Option<PathBuf> {
+    let mut looked = Vec::new();
+    let mut git_dir = None;
+    let mut dir = folder.to_path_buf();
+    loop {
+        if let Some(answer) = known.get(&dir) {
+            git_dir = answer.clone();
+            break;
+        }
+        looked.push(dir.clone());
+        let dot_git = dir.join(".git");
+        if let Ok(info) = fs::metadata(&dot_git) {
+            git_dir = if info.is_dir() { Some(dot_git) } else { linked_git_dir(&dir, &dot_git) };
+            break;
+        }
+        match dir.parent() {
+            Some(parent) => dir = parent.to_path_buf(),
+            None => break,
+        }
+    }
+    for dir in looked {
+        known.insert(dir, git_dir.clone());
+    }
+    git_dir
+}
+
+/// A worktree's or submodule's .git file names its own git directory; a worktree's has a commondir file naming the shared one.
+fn linked_git_dir(dir: &Path, dot_git: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(dot_git).ok()?;
+    let pointer = GIT_POINTER.captures(&text)?[1].trim().to_string();
+    let own = resolve(dir, &pointer);
+    let common = fs::read_to_string(own.join("commondir")).unwrap_or_default().trim().to_string();
+    Some(if common.is_empty() { own } else { resolve(&own, &common) })
+}
+
+/// Commit ids authored by each repository's configured git email inside the window, as day -> 16-hex ids.
+fn read_commits(git_dirs: &[String], since_day: &str) -> BTreeMap<String, Vec<String>> {
+    let mut seen = HashSet::new();
+    let mut by_day: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for git_dir in git_dirs {
+        let git = format!("--git-dir={git_dir}");
+        let email = run("git", &[git.clone(), "config".into(), "user.email".into()]).trim().to_string();
+        if email.is_empty() {
+            continue;
+        }
+        let log = run("git", &[
+            git,
+            "log".into(),
+            "--all".into(),
+            "--no-merges".into(),
+            format!("--since={since_day} 00:00:00 +0000"),
+            "--fixed-strings".into(),
+            format!("--author=<{email}>"),
+            "--date=format-local:%Y-%m-%d".into(),
+            "--format=%ad %H".into(),
+        ]);
+        for line in log.lines() {
+            let mut fields = line.split(' ');
+            let (Some(day), Some(sha)) = (fields.next(), fields.next()) else { continue };
+            if day.is_empty() || sha.len() < 16 || !seen.insert(sha.to_string()) {
+                continue;
+            }
+            by_day.entry(day.to_string()).or_default().push(sha[..16].to_string());
+        }
+    }
+    by_day
+}
+
+/// The herdr mod's ledger and file list use the same keys, so a first run can start from them instead of rereading every log.
+fn seed_from_herdr() -> Ledger {
+    let mut ledger = Ledger::default();
+    let read = |name: &str| fs::read_to_string(herdr_state_dir().join(name)).unwrap_or_default();
+    for line in read("ledger.tsv").lines() {
+        let field: Vec<&str> = line.split('\t').collect();
+        if field.len() != 11 {
+            continue;
+        }
+        let number = |index: usize| field[index].parse::<f64>().unwrap_or(0.0) as i64;
+        let row = (field[1].into(), field[2].into(), field[3].into(), number(4) as u8, number(5), number(6), number(7), number(8), number(9), number(10));
+        ledger.rows.insert(field[0].to_string(), row);
+    }
+    for line in read("files.tsv").lines() {
+        let field: Vec<&str> = line.split('\t').collect();
+        if let (Some(size), Some(path)) = (field.get(1), field.get(2)) {
+            if !path.is_empty() {
+                ledger.files.insert(path.to_string(), size.parse().unwrap_or(0));
+            }
+        }
+    }
+    ledger.repos = read("repos.txt").lines().filter(|line| !line.is_empty()).map(String::from).collect();
+    ledger
+}
+
+fn load_ledger() -> Ledger {
+    let saved = fs::read(state_dir().join("ledger.json")).ok().and_then(|bytes| serde_json::from_slice::<Ledger>(&bytes).ok());
+    let mut ledger = saved.unwrap_or_else(seed_from_herdr);
+    shorten_codex_keys(&mut ledger);
+    ledger
+}
+
+/// Older ledgers, and the herdr mod's, keep Codex keys in full; they become the short ones, so a request read again is still counted once.
+fn shorten_codex_keys(ledger: &mut Ledger) {
+    let long: Vec<String> = ledger.rows.keys().filter(|key| key.starts_with("x|")).cloned().collect();
+    for key in long {
+        let row = ledger.rows.remove(&key).unwrap();
+        add_row(&mut ledger.rows, codex_key(&key), row);
+    }
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(bytes)
+}
+
+/// Written to a temporary file and renamed over the old one, so an interrupted save leaves the last good ledger.
+fn save_ledger(ledger: &Ledger) -> io::Result<()> {
+    let temporary = state_dir().join("ledger.json.tmp");
+    write_private(&temporary, &serde_json::to_vec(ledger)?)?;
+    fs::rename(temporary, state_dir().join("ledger.json"))
+}
+
+pub fn load_device_id() -> io::Result<String> {
+    for file in [herdr_state_dir().join("device_id"), state_dir().join("device_id")] {
+        let id = fs::read_to_string(file).unwrap_or_default().trim().to_string();
+        if id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+            return Ok(id);
+        }
+    }
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|failure| io::Error::other(failure.to_string()))?;
+    let id: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    write_private(&state_dir().join("device_id"), id.as_bytes())?;
+    Ok(id)
+}
+
+fn totals_per_day(ledger: &Ledger, since_day: &str, commits: BTreeMap<String, Vec<String>>) -> BTreeMap<String, DayTotals> {
+    let mut grouped: BTreeMap<(String, String, String, u8), UsageRow> = BTreeMap::new();
+    for (day, provider, model, bucket, input, cache_read, write_5m, write_1h, output, _) in ledger.rows.values() {
+        if day.as_str() < since_day {
+            continue;
+        }
+        let row = grouped.entry((day.clone(), provider.clone(), model.clone(), *bucket)).or_insert_with(|| UsageRow {
+            provider: provider.clone(),
+            model: model.clone(),
+            bucket: *bucket,
+            input: 0,
+            cache_read: 0,
+            cache_write_5m: 0,
+            cache_write_1h: 0,
+            output: 0,
+        });
+        row.input += input;
+        row.cache_read += cache_read;
+        row.cache_write_5m += write_5m;
+        row.cache_write_1h += write_1h;
+        row.output += output;
+    }
+    let mut days: BTreeMap<String, DayTotals> = BTreeMap::new();
+    for ((day, ..), row) in grouped {
+        days.entry(day).or_default().usage.push(row);
+    }
+    for (day, mut shas) in commits {
+        shas.sort();
+        days.entry(day).or_default().commits = shas;
+    }
+    for data in days.values_mut() {
+        data.usage.sort_by_cached_key(|row| format!("{}{}{}", row.provider, row.model, row.bucket));
+    }
+    days
+}
+
+/// Reads logs that are new or grew since the last scan. A second call while one runs waits for it, then reads what is left.
+pub fn scan() -> io::Result<ScanResult> {
+    let _one_at_a_time = SCANNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = state_dir();
+    fs::create_dir_all(&state)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&state, fs::Permissions::from_mode(0o700));
+    }
+    let mut ledger = load_ledger();
+    let now = now_ms();
+    let since_day = utc_day(now - WINDOW_DAYS * DAY_MS);
+    let modified_after = now - (WINDOW_DAYS + 1) * DAY_MS;
+    // Like ccusage, CLAUDE_CONFIG_DIR and CODEX_HOME may list several folders separated by commas, for several accounts.
+    let folders = |name: &str, fallback: PathBuf| -> Vec<PathBuf> {
+        match env(name) {
+            Some(value) => value.split(',').map(str::trim).filter(|folder| !folder.is_empty()).map(PathBuf::from).collect(),
+            None => vec![fallback],
+        }
+    };
+    let mut roots: Vec<(&'static str, PathBuf)> = Vec::new();
+    for claude_home in folders("CLAUDE_CONFIG_DIR", home().join(".claude")) {
+        roots.push(("claude", claude_home.join("projects")));
+    }
+    let config_home = env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
+    roots.push(("claude", config_home.join("claude").join("projects")));
+    roots.extend(cowork_project_dirs().into_iter().map(|dir| ("claude", dir)));
+    for codex_home in folders("CODEX_HOME", home().join(".codex")) {
+        roots.push(("codex", codex_home.join("sessions")));
+        roots.push(("codex", codex_home.join("archived_sessions")));
+    }
+
+    let mut files = Vec::new();
+    for (provider, root) in &roots {
+        jsonl_files(root, modified_after, provider, &mut files);
+    }
+    let gemini_home = env("GEMINI_CLI_HOME").map(PathBuf::from).unwrap_or_else(home);
+    session_files(&gemini_home.join(".gemini").join("tmp"), modified_after, "gemini", &mut files);
+    session_files(&home().join(".qwen").join("tmp"), modified_after, "qwen", &mut files);
+    let aside = aside_files(modified_after);
+    let aside_paths: HashSet<String> = aside.iter().map(|file| file.path.clone()).collect();
+    files.extend(aside);
+    // A path listed twice keeps its last listing, as the roots are in order of precedence.
+    let listed: HashMap<String, LogFile> = files.into_iter().map(|file| (file.path.clone(), file)).collect();
+
+    // Oldest path first, so an original session is recorded before a later file that replays it.
+    let mut changed: Vec<&LogFile> = listed.values().filter(|file| ledger.files.get(&file.path) != Some(&file.size)).collect();
+    changed.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut cwds = HashSet::new();
+    let deadline = Instant::now() + SCAN_BUDGET;
+    let threads = std::thread::available_parallelism().map(|count| count.get() / 2).unwrap_or(2).clamp(2, 6);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(io::Error::other)?;
+    let batches: Vec<&[&LogFile]> = changed.chunks(SAVE_EVERY_FILES).collect();
+    let mut finished = 0;
+    for (index, batch) in batches.iter().enumerate() {
+        if Instant::now() >= deadline {
+            break;
+        }
+        let reads: Vec<Option<FileRead>> = pool.install(|| {
+            batch
+                .par_iter()
+                .map(|file| {
+                    if Instant::now() >= deadline {
+                        return None;
+                    }
+                    // A log that grew is read from where the last read stopped; one that shrank was rewritten and is read whole.
+                    let read = ledger.files.get(&file.path).copied().unwrap_or(0);
+                    let from = if read < file.size { read } else { 0 };
+                    Some(if aside_paths.contains(&file.path) {
+                        read_aside_session(&file.path, from)
+                    } else if file.provider == "gemini" || file.provider == "qwen" {
+                        read_gemini_session(file.provider, &file.path)
+                    } else {
+                        read_log(file.provider, &file.path, from, ledger.codex_states.get(&file.path))
+                    })
+                })
+                .collect()
+        });
+        for (file, read) in batch.iter().zip(reads) {
+            let Some(read) = read else { continue };
+            for (key, row) in read.rows {
+                add_row(&mut ledger.rows, key, row);
+            }
+            cwds.extend(read.cwds);
+            if let Some(codex_state) = read.codex_state {
+                ledger.codex_states.insert(file.path.clone(), codex_state);
+            }
+            ledger.files.insert(file.path.clone(), file.size);
+            finished += 1;
+        }
+        if index + 1 < batches.len() {
+            save_ledger(&ledger)?;
+        }
+    }
+    read_opencode(&mut ledger, modified_after, &mut cwds);
+    // The folders worked in since the last scan, which now reads only new lines, are few, and finding their repositories is quick.
+    let mut repos: Vec<String> = ledger.repos.iter().cloned().chain(git_dirs_of(&cwds)).collect::<HashSet<_>>().into_iter().collect();
+    repos.sort();
+    ledger.repos = repos;
+    ledger.cwds.clear();
+
+    // Forget logs that left the window and rows older than the retention.
+    // Only after a complete pass: an interrupted one still needs the unread files listed.
+    let pending_files = changed.len() - finished;
+    if pending_files == 0 {
+        ledger.files.retain(|path, _| listed.contains_key(path));
+        ledger.codex_states.retain(|path, _| listed.contains_key(path));
+    }
+    // Codex files sit in a folder for the day their session started; older sessions rarely grow, and one that does is
+    // read whole again, so only the last week's are kept ready to pick up.
+    let state_since = utc_day(now - 7 * DAY_MS);
+    ledger.codex_states.retain(|path, _| path_day(path).is_some_and(|started| started >= state_since));
+    let keep_day = utc_day(now - KEEP_DAYS * DAY_MS);
+    ledger.rows.retain(|_, row| row.0 >= keep_day);
+
+    save_ledger(&ledger)?;
+
+    let commits = read_commits(&ledger.repos, &since_day);
+    Ok(ScanResult { days: totals_per_day(&ledger, &since_day, commits), device_id: load_device_id()?, pending_files })
+}
