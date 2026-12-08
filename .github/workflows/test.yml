@@ -68,39 +68,38 @@ jobs:
           reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
       - name: Install this app as the Electron version's updater does
         run: |
+          # The ranking server is out of reach, so it cannot refuse the made-up session and the app keep it.
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 herdr-rank-api.kohanacloud.com"
           $installer = Get-ChildItem target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
-          (Start-Process $installer.FullName -ArgumentList '--updated', '/S', '--force-run' -PassThru).WaitForExit()
-          Start-Sleep -Seconds 30
-      - name: Check
+          "INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
+          # Start-Process -Wait would also wait for an app the installer starts, so only the installer is waited for.
+          (Start-Process $installer.FullName -ArgumentList '--updated', '/S' -PassThru).WaitForExit()
+      - name: Check what the installer did
         run: |
           $failures = @()
           if (Test-Path "$env:LOCALAPPDATA\Programs\league-of-tokens") { $failures += 'The Electron version is still installed.' }
-          $app = Get-Process | Where-Object { $_.Path -and $_.Path -notlike '*electron-session*' -and $_.Path -like '*League of Tokens*' }
-          if (-not $app) { $failures += 'The app did not start after installing.' } else { "Running: $($app.Path)" }
+          $run = reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+          $run
+          if ($run -match 'Programs\\league-of-tokens') { $failures += 'The Electron version still opens at login.' }
+          if (-not (Test-Path "$env:APPDATA\League of Tokens\open-at-login")) { $failures += 'Open at login was not noted for the app.' }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\League of Tokens.lnk")) { $failures += 'The Start menu shortcut is missing.' }
+          if ($failures) { $failures; exit 1 }
+      - name: Check what the app takes over when it starts
+        run: |
+          $app = Get-ChildItem "$env:LOCALAPPDATA\League of Tokens\*.exe" | Where-Object Name -notlike 'uninstall*' | Select-Object -First 1
+          Start-Process $app.FullName
+          Start-Sleep -Seconds 20
+          $failures = @()
           if (-not ((cmdkey /list) -match 'session-token.League of Tokens')) { $failures += 'The session did not carry over.' }
           $run = reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
           $run
-          if ($run -match 'Programs\\league-of-tokens') { $failures += 'The old open-at-login entry is still there.' }
           if (-not ($run -match 'League of Tokens')) { $failures += 'Open at login did not carry over.' }
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\League of Tokens.lnk")) { $failures += 'The Start menu shortcut is missing.' }
-          if ($failures) {
-            $failures
-            # What the session hand-over had to work with, and the same decryption done here.
-            $folder = "$env:APPDATA\League of Tokens"
-            Get-ChildItem $folder | Format-Table Name, Length
-            $state = Get-Content "$folder\Local State" -Raw | ConvertFrom-Json
-            $protectedKey = [Convert]::FromBase64String($state.os_crypt.encrypted_key)
-            "Local State key starts with: " + [Text.Encoding]::ASCII.GetString($protectedKey, 0, 5)
-            Add-Type -AssemblyName System.Security
-            $key = [Security.Cryptography.ProtectedData]::Unprotect($protectedKey[5..($protectedKey.Length - 1)], $null, 'CurrentUser')
-            $sealed = [Convert]::FromBase64String((Get-Content "$folder\secrets.json" -Raw | ConvertFrom-Json).'session-token')
-            $nonce = $sealed[3..14]
-            $tag = $sealed[($sealed.Length - 16)..($sealed.Length - 1)]
-            $cipher = $sealed[15..($sealed.Length - 17)]
-            $plain = New-Object byte[] $cipher.Length
-            ([Security.Cryptography.AesGcm]::new($key, 16)).Decrypt($nonce, $cipher, $tag, $plain)
-            "Decrypted here: " + [Text.Encoding]::UTF8.GetString($plain)
-            if (Test-Path "$folder\secrets-local.json") { "secrets-local.json: " + (Get-Content "$folder\secrets-local.json" -Raw) }
-            exit 1
-          }
+          if (Test-Path "$env:APPDATA\League of Tokens\open-at-login") { $failures += 'The open-at-login note is still there.' }
+          Get-Process | Where-Object { $_.Path -like '*League of Tokens*' } | Stop-Process -Force
+          if ($failures) { $failures; Get-ChildItem "$env:APPDATA\League of Tokens" | Format-Table Name, Length; exit 1 }
+      - name: Check that an update asking for it starts the app again
+        run: |
+          (Start-Process $env:INSTALLER -ArgumentList '--updated', '/S', '--force-run' -PassThru).WaitForExit()
+          Start-Sleep -Seconds 10
+          if (-not (Get-Process | Where-Object { $_.Path -like '*League of Tokens*' })) { 'The app did not start after installing.'; exit 1 }
           'The Electron version moved to this app.'
