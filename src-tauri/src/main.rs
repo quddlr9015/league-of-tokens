@@ -143,7 +143,7 @@ fn login_item(app: &AppHandle) -> Option<auto_launch::AutoLaunch> {
     let program = std::env::current_exe().ok()?;
     // An AppImage runs from a temporary mount, so autostart starts the AppImage file itself.
     #[cfg(target_os = "linux")]
-    let program = app.env().appimage.unwrap_or(program);
+    let program = app.env().appimage.map(std::path::PathBuf::from).unwrap_or(program);
     #[cfg(not(target_os = "linux"))]
     let _ = app;
     auto_launch::AutoLaunchBuilder::new()
