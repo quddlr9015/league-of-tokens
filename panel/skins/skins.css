@@ -123,3 +123,38 @@ html[data-skin="pace"] .streak-count { font-size: 36px; }
 .runner.me { z-index: 1; }
 .runner.me .avatar { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 .race-gap { margin-top: 6px; color: var(--accent-text); font-size: 12px; font-weight: 700; }
+/* Pace: the moment your place changed, over the panel for a few seconds. */
+.rank-moment { position: fixed; z-index: 30; top: 92px; left: 12px; right: 12px; display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border-radius: 14px; background: var(--surface); box-shadow: var(--shadow), inset 0 0 0 1.5px var(--accent);
+  animation: rm-in 0.42s cubic-bezier(0.2, 1.4, 0.4, 1) both, rm-out 0.35s ease-in 3.4s both; }
+.rank-moment.down { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--border); }
+.rm-rank { position: relative; overflow: hidden; height: 44px; min-width: 64px; font-size: 40px; font-weight: 800; line-height: 44px; letter-spacing: -0.03em; }
+.rm-rank::before { content: "#"; margin-right: 1px; font-size: 22px; vertical-align: top; color: var(--muted-fg); }
+.rm-rank span { position: absolute; left: 18px; top: 0; }
+.rm-old { color: var(--muted-fg); animation: rm-old 0.38s ease-in 0.55s both; }
+.rm-new { color: var(--accent-text); animation: rm-new 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) 0.6s both, rm-pop 0.5s ease 1.1s; }
+.down .rm-new { color: var(--fg); animation-name: rm-new-down, rm-pop; }
+.down .rm-old { animation-name: rm-old-down; }
+.rm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; animation: rm-fade 0.3s ease 0.9s both; }
+.rm-text b { font-size: 12px; color: var(--accent-text); text-transform: uppercase; letter-spacing: 0.04em; }
+.down .rm-text b { color: var(--muted-fg); }
+.rm-text small { font-size: 13.5px; font-weight: 700; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-faces { display: flex; }
+.rm-faces .avatar { border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); animation: rm-face 0.35s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.rm-faces .avatar + .avatar { margin-left: -7px; }
+.rm-faces .avatar:nth-child(1) { animation-delay: 1.05s; }
+.rm-faces .avatar:nth-child(2) { animation-delay: 1.15s; }
+.rm-faces .avatar:nth-child(3) { animation-delay: 1.25s; }
+@keyframes rm-in { from { opacity: 0; transform: translateY(-18px) scale(0.94); } }
+@keyframes rm-out { to { opacity: 0; transform: translateY(-12px) scale(0.97); } }
+@keyframes rm-old { to { transform: translateY(-110%); opacity: 0; } }
+@keyframes rm-new { from { transform: translateY(110%); opacity: 0; } }
+@keyframes rm-old-down { to { transform: translateY(110%); opacity: 0; } }
+@keyframes rm-new-down { from { transform: translateY(-110%); opacity: 0; } }
+@keyframes rm-pop { 40% { transform: scale(1.18); } }
+@keyframes rm-fade { from { opacity: 0; transform: translateX(-6px); } }
+@keyframes rm-face { from { opacity: 0; transform: scale(0.4); } }
+@media (prefers-reduced-motion: reduce) {
+  .rank-moment, .rm-old, .rm-new, .rm-text, .rm-faces .avatar { animation-duration: 0.01s; animation-delay: 0s; }
+  .rank-moment { animation: rm-out 0.3s ease-in 3.4s both; }
+}

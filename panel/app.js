@@ -1212,7 +1212,81 @@ function render() {
   placeMap()
   void fetchAvatars()
   loadMissing()
+  rankMoment()
 }
+
+// ---- Pace: the moment your place changed ----
+
+const SEEN_KEY = 'race-seen'
+/** Per board shown (scope, league, period, AI): the period, your place and who was just ahead of and behind you when you last looked. */
+let seenPlaces = {}
+/** Boards already looked at since the panel opened: the moment plays once each. */
+const lookedAt = new Set()
+
+/**
+ * In Pace, opening the current period's board after your place moved plays the change once over the panel: the old
+ * place rolls up (or down) to the new one, with who you passed, or who passed you, since you last looked.
+ * Whatever you see is remembered for next time.
+ */
+function rankMoment() {
+  const { prefs } = state
+  if (prefs.skin !== 'pace' || prefs.tab !== 'ranking' || state.boardDate) return
+  const board = { people: state.board, leagues: state.leagueBoard }[prefs.scope]
+  const rank = board?.mine?.rank
+  const me = state.overview.account?.login
+  if (!rank || board.periodTo < todayUtc()) return
+  const key = [prefs.scope, prefs.scope === 'leagues' ? currentLeague()?.id : '', prefs.period, prefs.family].join(':')
+  if (lookedAt.has(key)) return
+  lookedAt.add(key)
+
+  const lines = [...board.entries, ...(board.nearby ?? [])]
+  const near = lines.filter((entry) => entry.login !== me && Math.abs(entry.rank - rank) <= SUMMARY_AROUND)
+  const seen = seenPlaces[key]
+  seenPlaces[key] = {
+    period: board.periodFrom, rank,
+    ahead: near.filter((entry) => entry.rank < rank).map((entry) => entry.login),
+    behind: near.filter((entry) => entry.rank > rank).map((entry) => entry.login)
+  }
+  void orca.storage.set(SEEN_KEY, seenPlaces).catch(() => undefined)
+  if (!seen || seen.period !== board.periodFrom || seen.rank === rank) return
+
+  const up = rank < seen.rank
+  const placeOf = (login) => lines.find((entry) => entry.login === login)?.rank
+  const people = up ? seen.ahead.filter((login) => placeOf(login) > rank) : seen.behind.filter((login) => placeOf(login) < rank)
+  void playRankMoment(seen.rank, rank, people, lines)
+}
+
+/**
+ * The banner itself, laid over the panel outside the redrawn page so a redraw does not restart it. The faces in it
+ * are fetched first, as the board's first drawing may still be waiting for them.
+ */
+async function playRankMoment(from, to, people, lines) {
+  const up = to < from
+  const pictures = people.slice(0, 3).map((login) => pictureOf(lines.find((entry) => entry.login === login)))
+  const missing = pictures.filter((url) => url && !state.avatars[url])
+  if (missing.length) Object.assign(state.avatars, await orca.plugin.request('avatars.get', { urls: missing }).catch(() => ({})))
+  const names = people.slice(0, 2).join(', ') + (people.length > 2 ? ' ' + t.momentMore(people.length - 2) : '')
+  const text = people.length ? (up ? t.momentPassed(esc(names)) : t.momentPassedBy(esc(names))) : (up ? t.momentUp : t.momentDown)
+  const faces = people.slice(0, 3).map((login, index) => avatar(login, 24, pictures[index])).join('')
+  document.querySelector('.rank-moment')?.remove()
+  const moment = document.createElement('div')
+  moment.className = 'rank-moment ' + (up ? 'up' : 'down')
+  moment.setAttribute('role', 'status')
+  moment.innerHTML = '<div class="rm-rank num"><span class="rm-old">' + from + '</span><span class="rm-new">' + to + '</span></div>' +
+    '<div class="rm-text"><b class="num">' + (up ? '▲' : '▼') + Math.abs(from - to) + ' · ' + t.momentSince + '</b><small>' + text + '</small></div>' +
+    (faces ? '<div class="rm-faces">' + faces + '</div>' : '')
+  document.body.append(moment)
+  moment.addEventListener('animationend', (event) => {
+    if (event.animationName !== 'rm-out') return
+    moment.remove()
+    // Then your row on the board flashes, as "Jump to my row" does.
+    const row = document.querySelector('.board .trow.self')
+    row?.classList.remove('flash')
+    void row?.offsetWidth
+    row?.classList.add('flash')
+  })
+}
+
 
 // ---- Talking to the worker ----
 
@@ -1763,6 +1837,7 @@ if (state.prefs.scope === 'countries') state.prefs.scope = 'people'
 state.prefs.country = 'all'
 // Ember and Signal were tried and taken out; someone on one of them goes on to Pace, the other new skin.
 if (!SKINS.some(([id]) => id === state.prefs.skin)) state.prefs.skin = 'pace'
+seenPlaces = (await orca.storage.get(SEEN_KEY).catch(() => null)) ?? {}
 applyTheme()
 applyLanguage()
 render()
