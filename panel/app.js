@@ -542,7 +542,7 @@ function rankRow(entry, me, amount) {
   const movement = 'previousRank' in entry ? change(entry) : ''
   const place = entry.rank && entry.rank <= 3 ? trophy(entry.rank) : (entry.rank ?? '–')
   return '<div class="trow' + (entry.login === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
-    '<span class="who">' + avatar(entry.login, 28, entry.avatarUrl) + '<span class="who-text"><strong>' + esc(entry.login) + loginFlag(entry.country) +
+    '<span class="who">' + avatar(entry.login, 28, pictureOf(entry)) + '<span class="who-text"><strong>' + esc(entry.login) + loginFlag(entry.country) +
     (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
     '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
     '<span class="val num">' + amount + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
@@ -550,6 +550,12 @@ function rankRow(entry, me, amount) {
 
 /** Makes a row open that person's card. */
 const playerAction = (entry) => ' data-action="player" data-value="' + esc(entry.login) + '" role="button" tabindex="0"'
+
+/**
+ * A board line's picture; your own is your account's, so a picture just changed shows at once, while the board
+ * (cached by the server for a minute, and loaded before the change) still names the old one.
+ */
+const pictureOf = (entry) => (entry.login === state.overview.account?.login ? state.overview.account.avatarUrl : entry.avatarUrl)
 
 /** The board line of someone on the board shown, worldwide or the league's. */
 function playerEntry(login) {
@@ -567,7 +573,7 @@ function playerCard({ entry, board }) {
   const stat = (label, value) => '<div><span class="muted small">' + label + '</span><b class="num">' + value + '</b></div>'
   return '<div class="picker-backdrop"><div class="picker player-card" role="dialog" aria-modal="true" aria-label="' + esc(entry.login) + '">' +
     '<button class="icon-button close" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button>' +
-    avatar(entry.login, 72, entry.avatarUrl) +
+    avatar(entry.login, 72, pictureOf(entry)) +
     '<div class="name">' + esc(entry.login) + loginFlag(entry.country) + '</div>' + tierLabel(tier) +
     '<div class="player-stats">' + stat(esc(periodLabel(board)), rankText(entry.rank)) + stat(t.tokens, tokens(entry.tokens)) + stat(t.cost, money(entry.cost)) + '</div>' +
     github + '</div></div>'
