@@ -40,8 +40,10 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const PRICING_MAX_AGE_MS: i64 = DAY_MS;
 const AUTO_SYNC: Duration = Duration::from_secs(10 * 60);
 /// Subscription limits are asked for this often, and again when the window opens if older than LIMITS_ON_OPEN_MS.
-const LIMITS_MAX_AGE_MS: i64 = 5 * 60 * 1000;
-const LIMITS_ON_OPEN_MS: i64 = 60 * 1000;
+/// Antigravity's are asked at most every ANTIGRAVITY_MAX_AGE_MS, as each time starts the agy CLI for some seconds.
+const LIMITS_MAX_AGE_MS: i64 = 2 * 60 * 1000;
+const LIMITS_ON_OPEN_MS: i64 = 30 * 1000;
+const ANTIGRAVITY_MAX_AGE_MS: i64 = 5 * 60 * 1000;
 /// The menu bar's time to a reset counts down in minutes.
 const STATUS_TICK: Duration = Duration::from_secs(60);
 // The server keeps the last 40 UTC days; one fewer leaves room for a scan that ends at midnight.
@@ -91,6 +93,7 @@ struct State {
     /// Each service's subscription limits (limits.rs), in limits::SERVICES order, when it was last asked, and whether it is being asked.
     limits: Vec<Value>,
     limits_at: Option<i64>,
+    antigravity_at: Option<i64>,
     limits_fetching: bool,
 }
 
@@ -267,6 +270,7 @@ impl Worker {
                 avatar_order: VecDeque::new(),
                 limits: Vec::new(),
                 limits_at: None,
+                antigravity_at: None,
                 limits_fetching: false,
             }),
             log_places: Mutex::new(BTreeMap::new()),
@@ -311,17 +315,21 @@ impl Worker {
 
     /// Asks the services for their limits unless that was done within max_age_ms, then shows them.
     fn refresh_limits(&self, max_age_ms: i64) {
-        {
+        let antigravity = {
             let mut state = self.lock();
             if state.limits_fetching || state.limits_at.is_some_and(|at| now_ms() - at < max_age_ms) {
                 return;
             }
             state.limits_fetching = true;
-        }
+            state.antigravity_at.is_none_or(|at| now_ms() - at >= ANTIGRAVITY_MAX_AGE_MS)
+        };
         let log_places = self.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        let fetched = crate::limits::fetch_all(&log_places);
+        let fetched = crate::limits::fetch_all(&log_places, antigravity);
         {
             let mut state = self.lock();
+            if antigravity {
+                state.antigravity_at = Some(now_ms());
+            }
             let mut limits = Vec::new();
             for (service, result) in fetched {
                 match result {

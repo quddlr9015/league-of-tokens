@@ -1,6 +1,7 @@
 // Panel text in the eight languages the panel offers. The person picks one in Settings, or it
 // follows the system language; a language it does not have reads English.
 const en = {
+  editProfile: 'Edit profile',
   limitsTitle: 'Subscription limits',
   limitWeek: 'weekly',
   limitSession: '5h',
@@ -231,6 +232,7 @@ const en = {
 }
 
 const ko = {
+  editProfile: '프로필 수정',
   limitsTitle: '구독 한도',
   limitWeek: '주간',
   limitSession: '5시간',
@@ -461,6 +463,7 @@ const ko = {
 }
 
 const ja = {
+  editProfile: 'プロフィールを編集',
   limitsTitle: 'サブスクリプションの上限',
   limitWeek: '週間',
   limitSession: '5時間',
@@ -691,6 +694,7 @@ const ja = {
 }
 
 const zhHans = {
+  editProfile: '编辑资料',
   limitsTitle: '订阅额度',
   limitWeek: '每周',
   limitSession: '5小时',
@@ -921,6 +925,7 @@ const zhHans = {
 }
 
 const zhHant = {
+  editProfile: '編輯個人資料',
   limitsTitle: '訂閱額度',
   limitWeek: '每週',
   limitSession: '5小時',
@@ -1132,6 +1137,7 @@ const zhHant = {
 }
 
 const es = {
+  editProfile: 'Editar perfil',
   limitsTitle: 'Límites de suscripción',
   limitWeek: 'semanal',
   limitSession: '5 h',
@@ -1362,6 +1368,7 @@ const es = {
 }
 
 const fr = {
+  editProfile: 'Modifier le profil',
   limitsTitle: 'Limites d\'abonnement',
   limitWeek: 'hebdo',
   limitSession: '5 h',
@@ -1592,6 +1599,7 @@ const fr = {
 }
 
 const de = {
+  editProfile: 'Profil bearbeiten',
   limitsTitle: 'Abo-Limits',
   limitWeek: 'wöchentlich',
   limitSession: '5 Std.',

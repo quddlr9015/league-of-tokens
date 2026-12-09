@@ -30,12 +30,13 @@ pub enum Fetched {
     Limits(Value),
     /// The service is not signed in here (or its sign-in expired): its limits stop showing.
     Missing,
-    /// The service did not answer this time (network, rate limit): the limits seen last keep showing.
+    /// The service did not answer this time (network, rate limit), or was not asked: the limits seen last keep showing.
     Failed,
 }
 
-/// Asks every service at once. log_places carries CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell.
-pub fn fetch_all(log_places: &BTreeMap<String, String>) -> Vec<(&'static str, Fetched)> {
+/// Asks every service at once; Antigravity only when antigravity is set. log_places carries CLAUDE_CONFIG_DIR and
+/// CODEX_HOME from the login shell.
+pub fn fetch_all(log_places: &BTreeMap<String, String>, antigravity: bool) -> Vec<(&'static str, Fetched)> {
     let place = |name: &str, default: &str| {
         log_places.get(name).map(PathBuf::from).or_else(|| std::env::var_os(name).map(PathBuf::from)).or_else(|| dirs::home_dir().map(|home| home.join(default)))
     };
@@ -43,7 +44,7 @@ pub fn fetch_all(log_places: &BTreeMap<String, String>) -> Vec<(&'static str, Fe
     thread::scope(|scope| {
         let claude = scope.spawn(|| claude(claude_home.as_ref()));
         let codex = scope.spawn(|| codex(codex_home.as_ref()));
-        let antigravity = scope.spawn(antigravity);
+        let antigravity = scope.spawn(move || if antigravity { self::antigravity() } else { Fetched::Failed });
         let joined = |handle: thread::ScopedJoinHandle<'_, Fetched>| handle.join().unwrap_or(Fetched::Failed);
         vec![("claude", joined(claude)), ("codex", joined(codex)), ("antigravity", joined(antigravity))]
     })

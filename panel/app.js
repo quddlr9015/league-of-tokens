@@ -261,9 +261,9 @@ function profileHeader(overview) {
     return '<span class="season">' + emblem(past, 16) + esc(monthShort(month.season + '-01')) + ' ' + tierName(past) + '</span>'
   }).join('')
   const standing = seasonStanding()
-  // The picture and the gear both open the account window, where the picture and the name are changed; an image dropped on the picture is uploaded.
+  // The picture and the labelled button both open the account window, where the picture and the name are changed; an image dropped on the picture is uploaded.
   const name = '<div class="p-name">' + esc(account.login) + ownFlag +
-    '<button class="icon-button p-account" data-action="account-panel" aria-label="' + esc(t.accountSettings) + '" title="' + esc(t.accountSettings) + '">' + icon('settings', 15) + '</button></div>'
+    '<button class="p-account" data-action="account-panel" title="' + esc(t.accountSettings) + '">' + icon('settings', 13) + t.editProfile + '</button></div>'
   return '<section class="profile">' + emblem(tierFor(account.login), 120, 'ghost') +
     '<div class="p-row"><button class="avatar-edit avatar-drop" data-action="account-panel" title="' + esc(t.accountSettings) + '" aria-label="' + esc(t.accountSettings) + '">' +
     avatar(account.login, 52, account.avatarUrl) + '</button>' +
