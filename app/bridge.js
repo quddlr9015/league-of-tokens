@@ -28,9 +28,10 @@ window.orca = {
     }
   },
   shell: { openExternal: (url) => call('open_external', { url }) },
-  /** Only in the desktop app: the downloaded update ({ version, required } or null), and restarting into it. */
+  /** Only in the desktop app: the downloaded update ({ version, required } or null), restarting into it, and the settings window. */
   desktopApp: {
     update: () => call('app_update'),
-    restart: () => call('app_restart')
+    restart: () => call('app_restart'),
+    openSettings: () => call('open_settings')
   }
 }

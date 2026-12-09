@@ -95,6 +95,11 @@ const wantedAvatars = new Set()
 const loading = new Set()
 
 const ICONS = {
+  sliders: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  menubar: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>',
+  palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   ranking: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
@@ -997,26 +1002,6 @@ function languageSetting() {
     dropdown('language', t.language, options, state.prefs.language) + '</div>'
 }
 
-function themeSetting() {
-  // The skin in use, and a button that opens the skins to choose from.
-  const current = SKINS.find(([id]) => id === state.prefs.skin)
-  return '<div class="setting"><div class="text"><div class="title">' + t.skin + '</div><div class="detail">' + current[1] + ' · ' + t.skinNotes[current[0]] + '</div></div>' +
-    '<button type="button" class="button" data-action="skin-picker">' + t.skinChange + '</button></div>' +
-    '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
-    segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>'
-}
-
-/** The window for choosing a skin: each skin as a card with a picture of its ranking in the theme shown. */
-function skinPicker() {
-  const cards = SKINS.map(([id, name]) =>
-    '<button type="button" class="skin-card" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
-    '<img class="for-dark" src="skins/previews/' + id + '-dark.png" alt=""><img class="for-light" src="skins/previews/' + id + '-light.png" alt="">' +
-    '<span class="skin-name">' + name + '</span><small>' + t.skinNotes[id] + '</small></button>').join('')
-  return '<div class="picker-backdrop"><div class="picker skin-picker" role="dialog" aria-modal="true" aria-label="' + esc(t.skinChange) + '">' +
-    '<div class="picker-head">' + t.skinChange + '<button class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
-    '<div class="skin-cards">' + cards + '</div></div></div>'
-}
-
 /** A chosen theme is set on the page; without one, the stylesheet follows the 'dark' class Orca or the app sets. */
 function applyTheme() {
   if (state.prefs.skin === 'classic') delete document.documentElement.dataset.skin
@@ -1082,7 +1067,6 @@ function accountPanel(overview) {
 
 /** The window open over the current tab, if any. */
 function overlay() {
-  if (state.skinPicker && state.prefs.tab === 'settings') return skinPicker()
   if (state.avatarPicker && state.prefs.tab === 'usage' && state.overview.account) return avatarPicker()
   if (state.accountPanel && state.prefs.tab === 'usage' && state.overview.account) return accountPanel(state.overview)
   if (state.tierTable && state.prefs.tab === 'usage') return tierTable()
@@ -1220,18 +1204,6 @@ function menuBarGroup(overview) {
     '<div class="mb-section">' + t.mbAlertsTitle + '</div>' + alerts + '</section>'
 }
 
-function settingsTab(overview) {
-  const account = overview.account
-  const appGroup = groupTitle(t.groupApp) + '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + themeSetting() + languageSetting() + '</section>'
-  // The menu bar and the app's own settings come first, as everyone changes those.
-  if (!account) return menuBarGroup(overview) + appGroup + signInCard(overview) + foldersGroup(overview) + notice(t.privacyTitle, t.privacy)
-  return menuBarGroup(overview) + appGroup + groupTitle(t.groupVisibility) + '<section class="stack">' +
-    setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
-    (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
-    setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) + '</section>' +
-    foldersGroup(overview) + notice(t.privacyTitle, t.privacy)
-}
-
 // ---- World map ----
 
 /** Created the first time the country view shows, then moved into each redraw's slot. */
@@ -1307,10 +1279,16 @@ function render() {
     return
   }
   wantedAvatars.clear()
+  if (WINDOW === 'settings') {
+    app.innerHTML = settingsWindow(overview) + overlay()
+    void fetchAvatars()
+    return
+  }
   // Usage is split in two in every skin: today (today's figure and the limits) and the activity behind it.
-  const tabs = [['usage', t.tabToday], ['activity', t.tabActivity], ['ranking', t.tabRanking], ['settings', t.tabSettings]]
+  // Settings open in their own window, from the gear in the header.
+  const tabs = [['usage', t.tabToday], ['activity', t.tabActivity], ['ranking', t.tabRanking]]
   if (!tabs.some(([id]) => id === state.prefs.tab)) state.prefs.tab = 'usage'
-  const body = { usage: todayTab, activity: activityTab, ranking: rankingTab, settings: settingsTab }[state.prefs.tab](overview)
+  const body = { usage: todayTab, activity: activityTab, ranking: rankingTab }[state.prefs.tab](overview)
   const errors = [overview.error, state.actionError].filter(Boolean).map((message) => notice(t.failed, message, 'error')).join('')
   // The record's profile has its own update button and status, so the footer would repeat them.
   // A redraw replaces every element; the field being typed in keeps its focus and caret.
@@ -1319,7 +1297,8 @@ function render() {
   app.innerHTML =
     '<header><div class="brand"><img class="brand-logo" src="logo.png" alt="">League of Tokens' +
     (overview.weekRank ? '<span class="rank-pill num">' + t.weekRank(overview.weekRank) + '</span>' : '') +
-    '<button class="site-link" data-action="open-website" title="' + SITE_URL + '">' + icon('globe', 13) + t.website + '</button></div>' +
+    '<button class="site-link" data-action="open-website" title="' + SITE_URL + '">' + icon('globe', 13) + t.website + '</button>' +
+    (desktopApp ? '<button class="icon-button header-gear" data-action="open-settings" title="' + t.tabSettings + '" aria-label="' + t.tabSettings + '">' + icon('settings', 16) + '</button>' : '') + '</div>' +
     '<nav class="tabs" role="tablist">' + tabs.map(([id, label]) =>
       '<button class="tab" role="tab" data-action="tab" data-value="' + id + '" aria-selected="' + (state.prefs.tab === id) + '">' + label + '</button>'
     ).join('') + '</nav></header>' +
@@ -1405,6 +1384,44 @@ async function playRankMoment(from, to, people, lines) {
     void row?.offsetWidth
     row?.classList.add('flash')
   })
+}
+
+
+// ---- Settings window ----
+
+/** The panel opened with ?window=settings is the settings window: a sidebar of sections and the chosen one beside it. */
+const WINDOW = new URLSearchParams(location.search).get('window')
+const WINDOW_SECTIONS = [['general', 'sliders'], ['menubar', 'menubar'], ['skin', 'palette'], ['account', 'user'], ['folders', 'folder']]
+
+function settingsWindow(overview) {
+  const account = overview.account
+  // The menu bar section is for the Mac's menu bar only.
+  const sections = WINDOW_SECTIONS.filter(([id]) => id !== 'menubar' || IS_MAC)
+  const section = sections.some(([id]) => id === state.windowSection) ? state.windowSection : sections[0][0]
+  const nav = sections.map(([id, name]) => '<button type="button" class="win-nav" data-action="window-section" data-value="' + id + '" aria-current="' + (id === section) + '">' +
+    '<span class="win-nav-icon ' + id + '">' + icon(name, 15) + '</span>' + t.winSections[id] + '</button>').join('')
+  const cards = SKINS.map(([id, name]) =>
+    '<button type="button" class="skin-card" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
+    '<img class="for-dark" src="skins/previews/' + id + '-dark.png" alt=""><img class="for-light" src="skins/previews/' + id + '-light.png" alt="">' +
+    '<span class="skin-name">' + name + '</span><small>' + t.skinNotes[id] + '</small></button>').join('')
+  const visibility = account ? '<section class="stack">' +
+    setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
+    (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
+    setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
+    '</section>' + notice(t.privacyTitle, t.privacy) : signInCard(overview)
+  const content = {
+    general: '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) +
+      '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
+      segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>' + languageSetting() + '</section>',
+    menubar: menuBarGroup(overview),
+    skin: '<div class="skin-cards wide">' + cards + '</div>',
+    account: visibility,
+    folders: foldersGroup(overview),
+  }[section]
+  const who = account ? '<div class="win-foot">' + avatar(account.login, 22, account.avatarUrl) + '<span>' + esc(account.login) + '</span></div>' : ''
+  return '<div class="win"><aside class="win-side"><div class="win-brand"><img class="brand-logo" src="logo.png" alt="">League of Tokens</div>' +
+    '<div class="win-group">' + t.tabSettings + '</div>' + nav + who + '</aside>' +
+    '<main class="win-main"><h1 class="win-title">' + t.winSections[section] + '</h1>' + content + '</main></div>'
 }
 
 
@@ -1732,8 +1749,6 @@ const ACTIONS = {
   },
   skin: (value) => {
     state.prefs.skin = value
-    // Choosing a skin closes the window it was chosen in.
-    state.skinPicker = false
     applyTheme()
     // The new skins have their own words for seasons and tiers.
     applyLanguage()
@@ -1827,7 +1842,6 @@ const ACTIONS = {
   'open-website': () => orca.shell?.openExternal(SITE_URL),
   'open-download': () => orca.shell?.openExternal(SITE_URL + '#downloads'),
   'overlay-close': () => {
-    state.skinPicker = false
     state.avatarPicker = false
     state.accountPanel = false
     state.confirmingDelete = false
@@ -1837,7 +1851,8 @@ const ACTIONS = {
     render()
   },
   'tier-table': () => { state.tierTable = true; render() },
-  'skin-picker': () => { state.skinPicker = true; render() },
+  'open-settings': () => desktopApp?.openSettings(),
+  'window-section': (value) => { state.windowSection = value; render() },
   'avatar-template': (name) => {
     state.avatarPicker = false
     render()
@@ -1948,6 +1963,16 @@ document.addEventListener('drop', (event) => {
   if (!event.target.closest('.avatar-drop')) return
   event.preventDefault()
   void uploadAvatar(event.dataTransfer.files[0])
+})
+
+// The popup and the settings window share the preferences; a change saved in one is taken up by the other.
+orca.plugin.on('prefs.changed', (prefs) => {
+  if (!prefs || typeof prefs !== 'object') return
+  const looks = prefs.skin !== state.prefs.skin || prefs.language !== state.prefs.language
+  Object.assign(state.prefs, prefs)
+  applyTheme()
+  if (looks) applyLanguage()
+  render()
 })
 
 orca.plugin.on('overview.changed', (overview) => {

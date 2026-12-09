@@ -81,7 +81,36 @@ fn storage_get(app: AppHandle, key: String) -> Value {
 
 #[tauri::command]
 fn storage_set(app: AppHandle, key: String, value: Value) {
+    // The panel's preferences (skin, theme, language) are shared by the popup and the settings window, so a change in
+    // one reaches the other.
+    if key == PREFS_KEY {
+        let _ = app.emit("plugin-event", json!({ "name": "prefs.changed", "payload": value }));
+    }
     worker(&app).storage.set(&key, value)
+}
+
+const PREFS_KEY: &str = "panel-prefs";
+const SETTINGS_WIDTH: f64 = 880.0;
+const SETTINGS_HEIGHT: f64 = 640.0;
+
+/// Shows the settings window, making it the first time: a normal window with a sidebar of sections, apart from the popup.
+#[tauri::command]
+fn open_settings(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        return window.set_focus().map_err(|failure| failure.to_string());
+    }
+    // The popup goes away first, as it would on losing focus to the new window.
+    hide_popup(&app);
+    let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html?window=settings".into()))
+        .title("League of Tokens")
+        .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
+        .min_inner_size(720.0, 520.0)
+        .center()
+        .build()
+        .map_err(|failure| failure.to_string())?;
+    window.set_focus().map_err(|failure| failure.to_string())
 }
 
 #[tauri::command]
@@ -256,6 +285,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
     menu.append(&MenuItem::with_id(app, "open", "Open League of Tokens", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "refresh", "Refresh usage", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "reset-size", "Reset window size", true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -295,6 +325,9 @@ fn opens_at_login(app: &AppHandle) -> bool {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => toggle_popup(app, None),
+        "settings" => {
+            let _ = open_settings(app.clone());
+        }
         "refresh" => refresh_in_background(app),
         "reset-size" => {
             if let Some(window) = app.get_webview_window("main") {
@@ -392,7 +425,8 @@ fn create_popup(app: &AppHandle) -> tauri::Result<()> {
 /// Asks for a folder, attached to the window so it stays in front of it; None when the person cancels.
 pub fn pick_folder(app: &AppHandle) -> Option<std::path::PathBuf> {
     use tauri_plugin_dialog::DialogExt;
-    let window = app.get_webview_window("main")?;
+    // The settings window, when it is open, is where folders are added.
+    let window = app.get_webview_window("settings").filter(|window| window.is_visible().unwrap_or(false)).or_else(|| app.get_webview_window("main"))?;
     let shell = app.state::<Shell>();
     *locked(&shell.picking) = true;
     let picked = app.dialog().file().set_parent(&window).blocking_pick_folder();
@@ -645,7 +679,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![plugin_request, storage_get, storage_set, open_external, app_update, app_restart])
+        .invoke_handler(tauri::generate_handler![plugin_request, storage_get, storage_set, open_external, app_update, app_restart, open_settings])
         .setup(|app| {
             // The app lives in the menu bar, without a Dock icon.
             #[cfg(target_os = "macos")]

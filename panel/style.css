@@ -659,3 +659,31 @@ html.dark:not([data-theme="light"]) .skin-card .for-light, html[data-theme="dark
 .mb-chip { display: inline-flex; align-items: center; gap: 3px; padding: 0 2px 0 0; border-radius: 7px; background: var(--card); font-size: 12px; font-weight: 600; }
 .mb-chip .icon-button { width: 18px; height: 22px; }
 .mb-chip .logo { margin-right: 2px; }
+/* The settings window: a sidebar of sections, the chosen one beside it. */
+.win { display: grid; grid-template-columns: 220px 1fr; height: 100vh; background: var(--page); }
+.win-side { display: flex; flex-direction: column; gap: 2px; padding: 18px 12px 14px; border-right: 1px solid var(--border); background: var(--surface); }
+.win-brand { display: flex; align-items: center; gap: 9px; padding: 4px 8px 16px; font-weight: 800; font-size: 15px; }
+.win-brand .brand-logo { width: 28px; height: 28px; border-radius: 7px; }
+.win-group { padding: 6px 8px 6px; font-size: 11px; font-weight: 700; color: var(--muted-fg); }
+.win-nav { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 9px; background: none; color: var(--fg); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.win-nav:hover { background: var(--tint); }
+.win-nav[aria-current="true"] { background: var(--card); }
+.win-nav-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: #fff; }
+.win-nav-icon.general { background: #8E8E93; }
+.win-nav-icon.menubar { background: #4F7BEF; }
+.win-nav-icon.skin { background: #B35CE0; }
+.win-nav-icon.account { background: #34A853; }
+.win-nav-icon.folders { background: #F2A33A; }
+.win-foot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 8px; font-size: 12.5px; color: var(--fg-2); }
+.win-foot .avatar { border-radius: 6px; }
+.win-main { overflow-y: auto; padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 12px; }
+.win-title { margin: 0 0 4px; font-size: 20px; font-weight: 800; }
+.skin-cards.wide { grid-template-columns: repeat(2, minmax(0, 260px)); gap: 14px; }
+.win-main > .mb-section:first-child, .win-main .group-title:first-of-type { display: none; }
+.brand .header-gear { margin-left: 4px; color: var(--fg-2); }
+/* With the gear the header is full: the name and pills stay on one line, the website button shows its globe only. */
+.brand { white-space: nowrap; }
+.brand .rank-pill { white-space: nowrap; flex: none; }
+.brand .site-link { flex: none; }
+.brand:has(.header-gear) .site-link { padding: 5px 7px; font-size: 0; gap: 0; }
+.brand:has(.header-gear) .site-link .icon { width: 14px; height: 14px; }
