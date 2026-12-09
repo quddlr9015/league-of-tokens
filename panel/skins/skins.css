@@ -127,7 +127,7 @@ html[data-skin] .sum-figures small.num { font-size: 12px; letter-spacing: 0; col
 /* The tier bar: flat, in the next tier's colour, wherever it is drawn. */
 html[data-skin] .progress-track i { background: var(--accent) !important; }
 
-/* Today's figure, on the new skins' Today tab. */
+/* Today's figure, on the Today tab (every skin). */
 .today-hero { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto auto; column-gap: 16px; align-items: end; }
 .today-hero > small { grid-column: 1; color: var(--muted-fg); font-size: 11px; font-weight: 700; }
 .today-hero .big { grid-column: 1; font-size: 44px; line-height: 1; font-weight: 700; color: var(--accent-text); letter-spacing: -0.04em; }

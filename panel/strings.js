@@ -721,6 +721,8 @@ const ja = {
 }
 
 const zhHans = {
+  tabToday: '今天',
+  tabActivity: '记录',
   skin: '皮肤',
   rankSummary: '概览',
   rankAll: '全部排名',
@@ -958,6 +960,8 @@ const zhHans = {
 }
 
 const zhHant = {
+  // Simplified Chinese first, then what Traditional Chinese writes its own way.
+  ...zhHans,
   skin: '外觀主題',
   rankSummary: '概覽',
   rankAll: '全部排名',
@@ -988,7 +992,8 @@ const zhHant = {
   pluginEndAction: '取得應用',
   lifetime: '累計',
   lifetimeSince: (month) => '自 ' + month + ' 起上傳的全部用量',
-  ...zhHans,
+  tabToday: '今天',
+  tabActivity: '紀錄',
   last30: '最近 30 天',
   last30Detail: (tokens, commits) => tokens + ' tokens，' + commits + ' 次提交',
   tabUsage: '用量',
@@ -1176,6 +1181,8 @@ const zhHant = {
 }
 
 const es = {
+  tabToday: 'Hoy',
+  tabActivity: 'Actividad',
   skin: 'Estilo',
   rankSummary: 'Resumen',
   rankAll: 'Todo',
@@ -1413,6 +1420,8 @@ const es = {
 }
 
 const fr = {
+  tabToday: 'Aujourd’hui',
+  tabActivity: 'Activité',
   skin: 'Habillage',
   rankSummary: 'Résumé',
   rankAll: 'Tout',
@@ -1650,6 +1659,8 @@ const fr = {
 }
 
 const de = {
+  tabToday: 'Heute',
+  tabActivity: 'Aktivität',
   skin: 'Design',
   rankSummary: 'Übersicht',
   rankAll: 'Alle',

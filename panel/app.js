@@ -458,31 +458,22 @@ function limitsCard(overview) {
   return '<section class="card limits-card"><h2>' + t.limitsTitle + (overview.limitsAt ? '<small>' + ago(overview.limitsAt) + '</small>' : '') + '</h2>' + rows + '</section>'
 }
 
-/** How much of their subscriptions the user has left, how much they use and on what, then where they stand this month. */
 /**
- * Today, as the new skins open on: your profile, today's usage as one big figure with this week's beside it, then your
+ * Today, as the panel opens on: your profile, today's usage as one big figure with this week's beside it, then your
  * subscriptions' limits. The rest of the usage (periods, the 30 days, models) is on the Activity tab (activityTab).
  */
 function todayTab(overview) {
   const hero = '<section class="today-hero"><small>' + t.today + '</small><span class="num big">' + money(overview.today.cost) + '</span>' +
     '<span class="num">' + t.tokensUnit(tokens(overview.today.tokens)) + '</span>' +
     '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + money(overview.week.cost) + '</span><span class="num muted">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span></div></section>'
-  if (!overview.account) return signInCard(overview) + hero + limitsCard(overview)
+  if (!overview.account) return signInCard(overview) + hero + limitsCard(overview) + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
   return profileHeader(overview) + error + hero + limitsCard(overview)
 }
 
-/** Every period, the 30 days and the models used most, for the new skins' Activity tab. */
+/** Every period, the 30 days and the models used most, on the Activity tab. */
 function activityTab(overview) {
   return chartCard(overview) + modelsCard(overview, 5)
-}
-
-function recordTab(overview) {
-  // With the limits on top, three models keep the tab on one screen.
-  const usage = limitsCard(overview) + chartCard(overview) + modelsCard(overview, overview.limits.length > 0 ? 3 : 5)
-  if (!overview.account) return signInCard(overview) + usage + tierCard(overview)
-  const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
-  return profileHeader(overview) + error + usage
 }
 
 // ---- Ranking ----
@@ -1144,13 +1135,10 @@ function render() {
     return
   }
   wantedAvatars.clear()
-  // The new skins split Usage in two: today (limits and today's figure) and the activity behind it.
-  const split = state.prefs.skin !== 'classic'
-  const tabs = split
-    ? [['usage', t.tabToday], ['activity', t.tabActivity], ['ranking', t.tabRanking], ['settings', t.tabSettings]]
-    : [['usage', t.tabUsage], ['ranking', t.tabRanking], ['settings', t.tabSettings]]
+  // Usage is split in two in every skin: today (today's figure and the limits) and the activity behind it.
+  const tabs = [['usage', t.tabToday], ['activity', t.tabActivity], ['ranking', t.tabRanking], ['settings', t.tabSettings]]
   if (!tabs.some(([id]) => id === state.prefs.tab)) state.prefs.tab = 'usage'
-  const body = { usage: split ? todayTab : recordTab, activity: activityTab, ranking: rankingTab, settings: settingsTab }[state.prefs.tab](overview)
+  const body = { usage: todayTab, activity: activityTab, ranking: rankingTab, settings: settingsTab }[state.prefs.tab](overview)
   const errors = [overview.error, state.actionError].filter(Boolean).map((message) => notice(t.failed, message, 'error')).join('')
   // The record's profile has its own update button and status, so the footer would repeat them.
   // A redraw replaces every element; the field being typed in keeps its focus and caret.
