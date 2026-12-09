@@ -125,7 +125,7 @@ html[data-skin="ember"] .limit-bar .meter { height: 8px; border-radius: 4px; }
 html[data-skin="ember"] .profile .avatar { border-radius: 50%; }
 html[data-skin] .sum-figures small.num { font-size: 12px; letter-spacing: 0; color: var(--fg-2); }
 /* The tier bar: flat, in the next tier's colour, wherever it is drawn. */
-html[data-skin] .progress-track i { background: var(--tier) !important; }
+html[data-skin] .progress-track i { background: var(--accent) !important; }
 
 /* Today's figure, on the new skins' Today tab. */
 .today-hero { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto auto; column-gap: 16px; align-items: end; }

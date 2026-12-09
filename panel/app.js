@@ -1309,7 +1309,7 @@ async function saveLogin(login) {
 /** Switches the panel's text, numbers and dates, and tells the worker for its status bar and notifications. */
 function applyLanguage() {
   language = state.prefs.language === 'system' ? SYSTEM_LANGUAGE : matchLanguage(state.prefs.language)
-  t = stringsFor(language)
+  t = stringsFor(language, state.prefs.skin !== 'classic')
   relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
   regionNames = new Intl.DisplayNames([language], { type: 'region' })
   document.documentElement.lang = language
@@ -1499,6 +1499,8 @@ const ACTIONS = {
   skin: (value) => {
     state.prefs.skin = value
     applyTheme()
+    // The new skins have their own words for seasons and tiers.
+    applyLanguage()
     choose({})
   },
   period: (value) => chooseBoard({ period: value }),

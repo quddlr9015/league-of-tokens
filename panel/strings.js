@@ -1902,8 +1902,46 @@ export function matchLanguage(tag) {
   return TABLES[base] ? base : 'en'
 }
 
-/** A language's table; keys missing from it read English. */
-export function stringsFor(language) {
-  return { ...en, ...TABLES[language] }
+
+/**
+ * The new skins speak of months and levels instead of a game's seasons and tiers. Languages without these words keep
+ * the usual ones. Level names follow levelNames: Regional is the fourth (top 50%), Champion the tenth (top 1%).
+ */
+const SPORT_WORDS = {
+  en: {
+    globalLeague: 'Worldwide',
+    season: (month) => month,
+    unrankedNote: 'Use tokens this month to get a place on the worldwide board and a level.',
+    unrankedSignIn: 'Sign in and your place on this month’s worldwide board sets your level.',
+    tierRule: 'Levels follow this month’s worldwide place: Regional is the top 50%, Champion the top 1%.',
+    tierTableTitle: (month) => month + ' levels',
+    thresholdNote: 'Each month’s token thresholds come from last month’s usage and stay fixed all month. Pass one and you move up at once; you don’t drop back within the month.',
+    topTier: 'Highest level reached'
+  },
+  ko: {
+    globalLeague: '전체 순위',
+    season: (month) => month,
+    unrankedNote: '이번 달에 토큰을 쓰면 전체 순위에 따라 레벨이 정해져요.',
+    unrankedSignIn: '로그인하면 이번 달 전체 순위로 레벨이 정해져요.',
+    tierRule: '레벨은 이번 달 전체 순위로 정해져요. 리저널은 상위 50%, 챔피언은 상위 1%예요.',
+    tierTableTitle: (month) => month + ' 레벨 기준',
+    thresholdNote: '기준은 매달 3일 지난달의 실제 사용량 분포로 정해지고 한 달 내내 바뀌지 않아요. 기준을 넘으면 바로 올라가고, 그달 안에는 내려가지 않아요.',
+    topTier: '최고 레벨 달성'
+  },
+  ja: {
+    globalLeague: '全体順位',
+    season: (month) => month,
+    unrankedNote: '今月トークンを使うと、全体順位でレベルが決まります。',
+    unrankedSignIn: 'ログインすると、今月の全体順位でレベルが決まります。',
+    tierRule: 'レベルは今月の全体順位で決まります。リージョナルは上位50%、チャンピオンは上位1%です。',
+    tierTableTitle: (month) => month + 'のレベル',
+    thresholdNote: '基準は毎月3日に前月の実際の利用量から決まり、その月の間は変わりません。基準を超えるとすぐに上がり、その月のうちに下がることはありません。',
+    topTier: '最高レベル到達'
+  }
+}
+
+/** A language's table; keys missing from it read English. With sport, the new skins' words replace the game ones. */
+export function stringsFor(language, sport = false) {
+  return { ...en, ...TABLES[language], ...(sport ? SPORT_WORDS[language] : {}) }
 }
 
