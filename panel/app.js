@@ -49,6 +49,9 @@ const state = {
   inviteCopied: false,
   /** A day inside the shown period; null shows the current one. */
   boardDate: null,
+  /** The full ranking's page shown (null: yours), and the board's later hundreds by their offset, as they are asked for. */
+  boardPage: null,
+  boardPages: {},
   /** This month's worldwide board, which sets everyone's tier; undefined until asked for, null when it failed. */
   season: undefined,
   seasonError: null,
@@ -570,6 +573,8 @@ function playerCard({ entry, board }) {
 
 /** The board's rows; someone placed below what the board lists gets their own row pinned under it. */
 const PAGE_SIZE = 10
+/** The server sends a board 100 places at a time (offset 0, 100, 200 …). */
+const SERVER_PAGE = 100
 /** In the summary, places down to this one show without a gap. */
 const SUMMARY_TOP = 3
 const SUMMARY_AROUND = 2
@@ -589,12 +594,16 @@ function rankTable(board, me) {
   const nearby = board.nearby ?? board.entries
   const ownRow = (entry) => {
     if (entry.rank !== rank) return row(entry)
-    const above = nearby.find((other) => other.rank === rank - 1)
+    const above = (board.nearby ?? board.entries).find((other) => other.rank === rank - 1)
     const chase = above ? '<div class="trow chase num">▲ ' + t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - mine.tokens)))) + '</div>' : ''
     return row(entry) + chase
   }
   if (view === 'summary' && rank) {
-    const near = nearby.filter((entry) => Math.abs(entry.rank - rank) <= SUMMARY_AROUND)
+    // Someone off the public boards is not among the lines; their own row goes in at their place.
+    const account = state.overview.account
+    const own = { rank, login: me, country: account.showFlag && account.shareCountry ? account.country : null, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
+    const lines = nearby.some((entry) => entry.rank === rank) ? nearby : [...nearby, own].sort((a, b) => a.rank - b.rank)
+    const near = lines.filter((entry) => Math.abs(entry.rank - rank) <= SUMMARY_AROUND)
     const top = board.entries.filter((entry) => entry.rank <= SUMMARY_TOP && entry.rank < near[0].rank)
     const hidden = near[0].rank - (top.length ? top[top.length - 1].rank : 0) - 1
     const gap = hidden > 0 ? '<div class="trow skipped">' + t.rankHidden(count(hidden)) + '</div>' : ''
@@ -603,7 +612,13 @@ function rankTable(board, me) {
   const pages = Math.max(1, Math.ceil(board.participants / PAGE_SIZE))
   const myPage = rank ? Math.floor((rank - 1) / PAGE_SIZE) : 0
   const page = Math.min(state.boardPage ?? myPage, pages - 1)
-  const shown = board.entries.filter((entry) => entry.rank > page * PAGE_SIZE && entry.rank <= (page + 1) * PAGE_SIZE)
+  // The board comes with its top 100; a page past them is asked for in hundreds as it is opened.
+  const loaded = board.entries.concat(...Object.values(state.boardPages))
+  const shown = loaded.filter((entry) => entry.rank > page * PAGE_SIZE && entry.rank <= (page + 1) * PAGE_SIZE)
+  if (shown.length === 0) {
+    void loadBoardPage(Math.floor((page * PAGE_SIZE) / SERVER_PAGE) * SERVER_PAGE)
+    return '<div class="rank-table paged">' + head + '<div class="empty-text">…</div></div>' + pager(page, pages, rank ? myPage : null)
+  }
   // The line above the board says how far the next one up is, so your row here does not.
   return '<div class="rank-table paged">' + head + shown.map(row).join('') + '</div>' + pager(page, pages, rank ? myPage : null)
 }
@@ -1267,6 +1282,23 @@ function applyLanguage() {
   void orca.plugin.request('language.set', { language }).catch(() => undefined)
 }
 
+/** Places offset + 1 to offset + 100 of the people's board shown, for the full ranking's pages past its top 100. */
+async function loadBoardPage(offset) {
+  if (state.boardPages[offset] || loading.has('page:' + offset)) return
+  loading.add('page:' + offset)
+  const { period, family, country } = state.prefs
+  const query = { period, family, metric: 'tokens', offset }
+  if (state.boardDate) query.date = state.boardDate
+  if (country !== 'all') query.country = country
+  try {
+    state.boardPages[offset] = (await orca.plugin.request('board.get', query)).entries
+  } catch (failure) {
+    state.boardError = failureText(failure)
+  }
+  loading.delete('page:' + offset)
+  render()
+}
+
 async function loadBoard() {
   if (state.prefs.scope === 'countries') return loadCountries()
   if (state.prefs.scope === 'leagues') return loadLeagueBoard()
@@ -1412,8 +1444,9 @@ function choose(changes) {
 
 function chooseBoard(changes, boardDate = null) {
   state.boardDate = boardDate
-  // A new board opens on your page again.
+  // A new board opens on your page again, and its later hundreds are asked for again.
   state.boardPage = null
+  state.boardPages = {}
   choose(changes)
   void loadBoard()
 }

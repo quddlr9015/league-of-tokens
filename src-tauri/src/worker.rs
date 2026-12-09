@@ -884,6 +884,12 @@ impl Worker {
         if !text("country").is_empty() {
             pairs.push(("country", text("country")));
         }
+        // A later page of the board (from place offset + 1) asks only for it, without your standing.
+        if let Some(offset) = input["offset"].as_u64().filter(|offset| *offset > 0) {
+            pairs.push(("offset", offset.to_string()));
+            let page = request("GET", &format!("/v1/leaderboard?{}", query(&pairs)), None, None)?;
+            return Ok(json!({ "entries": entries_of(&page["entries"]) }));
+        }
         let query = query(&pairs);
         let token = self.token();
         let (board, mine) = thread::scope(|scope| {
@@ -900,6 +906,8 @@ impl Worker {
             // Absent on servers from before country boards and token thresholds.
             "countries": or(&board["countries"], json!([])),
             "mine": mine.as_ref().map(standing_of),
+            // The lines around your place, for the board's summary; absent on servers from before it.
+            "nearby": mine.as_ref().map(|mine| entries_of(&mine["nearby"])).filter(|lines| lines.as_array().is_some_and(|lines| !lines.is_empty())),
             "thresholds": board["thresholds"],
         }))
     }
