@@ -754,6 +754,15 @@ const ja = {
 }
 
 const zhHans = {
+  levelNames: ['新秀', '起步', '俱乐部', '地区', '全国', '职业', '精英', '全明星', '传奇', '冠军'],
+  daysUnit: () => ' 天',
+  recordsTitle: '个人纪录',
+  recordStreak: '最长连续',
+  recordDay: '最佳单日',
+  recordWeek: '最佳一周',
+  recordBigWeeks: '超过 1B tokens 的周',
+  recordEfficiency: '本周每 100 万 tokens 成本',
+  recordVsLast: (change) => '较上周 ' + change,
   streakDays: () => '天连续',
   streakBest: (n) => '最长 ' + n + ' 天',
   streakWeek: (n) => '本周 ' + n + '/7 天',
@@ -998,6 +1007,15 @@ const zhHans = {
 const zhHant = {
   // Simplified Chinese first, then what Traditional Chinese writes its own way.
   ...zhHans,
+  levelNames: ['新秀', '起步', '俱樂部', '地區', '全國', '職業', '菁英', '全明星', '傳奇', '冠軍'],
+  daysUnit: () => ' 天',
+  recordsTitle: '個人紀錄',
+  recordStreak: '最長連續',
+  recordDay: '最佳單日',
+  recordWeek: '最佳一週',
+  recordBigWeeks: '超過 1B tokens 的週',
+  recordEfficiency: '本週每 100 萬 tokens 成本',
+  recordVsLast: (change) => '較上週 ' + change,
   streakDays: () => '天連續',
   streakBest: (n) => '最長 ' + n + ' 天',
   streakWeek: (n) => '本週 ' + n + '/7 天',
@@ -1220,6 +1238,15 @@ const zhHant = {
 }
 
 const es = {
+  levelNames: ['Novato', 'Inicial', 'Club', 'Regional', 'Nacional', 'Pro', 'Élite', 'All-Star', 'Leyenda', 'Campeón'],
+  daysUnit: (n) => n === 1 ? ' día' : ' días',
+  recordsTitle: 'Récords personales',
+  recordStreak: 'Racha más larga',
+  recordDay: 'Mejor día',
+  recordWeek: 'Mejor semana',
+  recordBigWeeks: 'Semanas con más de 1B tokens',
+  recordEfficiency: 'Coste por 1M tokens esta semana',
+  recordVsLast: (change) => change + ' frente a la semana pasada',
   streakDays: (n) => n === 1 ? 'día seguido' : 'días seguidos',
   streakBest: (n) => 'Récord ' + n,
   streakWeek: (n) => n + ' de 7 esta semana',
@@ -1462,6 +1489,15 @@ const es = {
 }
 
 const fr = {
+  levelNames: ['Recrue', 'Débutant', 'Club', 'Régional', 'National', 'Pro', 'Élite', 'All-Star', 'Légende', 'Champion'],
+  daysUnit: (n) => n === 1 ? ' jour' : ' jours',
+  recordsTitle: 'Records personnels',
+  recordStreak: 'Plus longue série',
+  recordDay: 'Meilleur jour',
+  recordWeek: 'Meilleure semaine',
+  recordBigWeeks: 'Semaines au-delà de 1B tokens',
+  recordEfficiency: 'Coût par million de tokens cette semaine',
+  recordVsLast: (change) => change + ' par rapport à la semaine dernière',
   streakDays: (n) => n === 1 ? 'jour d’affilée' : 'jours d’affilée',
   streakBest: (n) => 'Record ' + n,
   streakWeek: (n) => n + ' sur 7 cette semaine',
@@ -1704,6 +1740,15 @@ const fr = {
 }
 
 const de = {
+  levelNames: ['Rookie', 'Einsteiger', 'Verein', 'Regional', 'National', 'Profi', 'Elite', 'All-Star', 'Legende', 'Champion'],
+  daysUnit: (n) => n === 1 ? ' Tag' : ' Tage',
+  recordsTitle: 'Persönliche Bestwerte',
+  recordStreak: 'Längste Serie',
+  recordDay: 'Bester Tag',
+  recordWeek: 'Beste Woche',
+  recordBigWeeks: 'Wochen über 1B Tokens',
+  recordEfficiency: 'Kosten pro 1 Mio. Tokens diese Woche',
+  recordVsLast: (change) => change + ' gegenüber letzter Woche',
   streakDays: (n) => n === 1 ? 'Tag in Folge' : 'Tage in Folge',
   streakBest: (n) => 'Rekord ' + n,
   streakWeek: (n) => n + ' von 7 diese Woche',
@@ -1963,10 +2008,59 @@ export function matchLanguage(tag) {
 
 
 /**
- * The new skins speak of months and levels instead of a game's seasons and tiers. Languages without these words keep
- * the usual ones. Level names follow levelNames: Regional is the fourth (top 50%), Champion the tenth (top 1%).
+ * The new skins speak of months and levels instead of a game's seasons and tiers, in every language. Level names follow levelNames: Regional is the fourth (top 50%), Champion the tenth (top 1%).
  */
 const SPORT_WORDS = {
+  'zh-Hans': {
+    globalLeague: '全球排名',
+    season: (month) => month,
+    unrankedNote: '本月使用 tokens 后，会按全球排名定级别。',
+    unrankedSignIn: '登录后，会按本月全球排名定级别。',
+    tierRule: '级别按本月全球排名划分：地区为前 50%，冠军为前 1%。',
+    tierTableTitle: (month) => month + '级别标准',
+    thresholdNote: '标准在每月 3 日按上个月的实际用量确定，整月不变。达到标准即刻升级，当月不会降级。',
+    topTier: '已达最高级别'
+  },
+  'zh-Hant': {
+    globalLeague: '全球排名',
+    season: (month) => month,
+    unrankedNote: '本月使用 tokens 後，會依全球排名定級別。',
+    unrankedSignIn: '登入後，會依本月全球排名定級別。',
+    tierRule: '級別依本月全球排名劃分：地區為前 50%，冠軍為前 1%。',
+    tierTableTitle: (month) => month + '級別標準',
+    thresholdNote: '標準在每月 3 日依上個月的實際用量確定，整月不變。達到標準即刻升級，當月不會降級。',
+    topTier: '已達最高級別'
+  },
+  es: {
+    globalLeague: 'Global',
+    season: (month) => month,
+    unrankedNote: 'Usa tokens este mes para tener un puesto en la clasificación global y un nivel.',
+    unrankedSignIn: 'Inicia sesión y tu puesto de este mes en la clasificación global fijará tu nivel.',
+    tierRule: 'El nivel sigue tu puesto de este mes en la clasificación global: Regional es el 50% superior, Campeón el 1%.',
+    tierTableTitle: (month) => 'Niveles de ' + month,
+    thresholdNote: 'Los umbrales de cada mes salen del uso del mes anterior y no cambian en todo el mes. Al superar uno subes al instante y no bajas dentro del mes.',
+    topTier: 'Nivel máximo alcanzado'
+  },
+  fr: {
+    globalLeague: 'Mondial',
+    season: (month) => month,
+    unrankedNote: 'Utilise des tokens ce mois-ci pour obtenir une place au classement mondial et un niveau.',
+    unrankedSignIn: 'Connecte-toi : ta place ce mois-ci au classement mondial fixe ton niveau.',
+    tierRule: 'Le niveau suit ta place ce mois-ci au classement mondial : Régional, c’est le top 50 %, Champion le top 1 %.',
+    tierTableTitle: (month) => 'Niveaux de ' + month,
+    thresholdNote: 'Les seuils de chaque mois viennent de l’utilisation du mois précédent et restent fixes tout le mois. En dépasser un te fait monter aussitôt, sans redescendre dans le mois.',
+    topTier: 'Niveau maximal atteint'
+  },
+  de: {
+    globalLeague: 'Weltweit',
+    season: (month) => month,
+    unrankedNote: 'Nutze diesen Monat Tokens, um einen Platz in der weltweiten Rangliste und eine Stufe zu bekommen.',
+    unrankedSignIn: 'Melde dich an: Dein Platz in der weltweiten Rangliste diesen Monat bestimmt deine Stufe.',
+    tierRule: 'Die Stufe folgt deinem Platz in der weltweiten Rangliste diesen Monat: Regional sind die besten 50 %, Champion das beste 1 %.',
+    tierTableTitle: (month) => 'Stufen im ' + month,
+    thresholdNote: 'Die Schwellen jedes Monats ergeben sich aus der Nutzung des Vormonats und bleiben den ganzen Monat gleich. Wer eine überschreitet, steigt sofort auf und fällt im selben Monat nicht zurück.',
+    topTier: 'Höchste Stufe erreicht'
+  },
   en: {
     globalLeague: 'Worldwide',
     season: (month) => month,
