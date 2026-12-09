@@ -24,9 +24,10 @@ for arch in arm64 x64; do
   xcrun notarytool submit "dist/$name.zip" --keychain-profile "$APPLE_KEYCHAIN_PROFILE" --wait
   xcrun stapler staple "$app"
 
-  # The stapled app, zipped for the Electron versions and archived and signed for this app's updater.
+  # The stapled app, zipped for the Electron versions and archived and signed for this app's updater. The archive
+  # leaves out macOS's extended attributes: tar would add them as ._ files, which the updater cannot unpack.
   ditto -c -k --keepParent "$app" "dist/$name.zip"
-  tar -czf "dist/$name.app.tar.gz" -C "$(dirname "$app")" "League of Tokens.app"
+  COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "dist/$name.app.tar.gz" -C "$(dirname "$app")" "League of Tokens.app"
   npx tauri signer sign "dist/$name.app.tar.gz"
 
   # The DMG: the app beside a link to Applications, signed, notarized and stapled.
