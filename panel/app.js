@@ -1037,19 +1037,20 @@ function updateBanner(overview) {
       '<div class="small">' + esc(t.pluginEndBody) + '</div></div>' +
       '<button class="button primary" data-action="open-download">' + t.pluginEndAction + '</button></div>'
   }
-  const update = desktopApp ? state.appUpdate : overview.update
-  if (!update) return ''
-  const [title, action, label] = desktopApp
-    ? [t.updateReady(update.version), 'app-restart', t.updateRestart]
-    : [t.updateAvailable(update.version), 'plugin-update', t.updateOpen]
-  const detail = [update.required ? t.updateRequired : '', desktopApp ? '' : t.updatePluginHint].filter(Boolean).join(' ')
-  return '<div class="notice update-banner' + (update.required ? ' required' : '') + '"><div class="text"><div class="title">' + esc(title) + '</div>' +
-    (detail ? '<div class="small">' + esc(detail) + '</div>' : '') + '</div>' +
-    '<button class="button primary" data-action="' + action + '">' + label + '</button></div>'
+  return ''
 }
 
+/**
+ * The bottom line: when the last scan was, or a downloaded update with its restart button, which waits there instead of
+ * pushing the window's content down; red when the server asks for it now.
+ */
 function footer(overview) {
-  return '<footer><span class="status">' + esc(statusText(overview)) + '</span>' +
+  const update = desktopApp && state.appUpdate
+  const status = update
+    ? '<span class="status update' + (update.required ? ' required' : '') + '" title="' + esc(update.required ? t.updateRequired : '') + '">' +
+      esc(t.updateReady(update.version)) + '</span><button class="button primary small" data-action="app-restart">' + t.updateRestart + '</button>'
+    : '<span class="status">' + esc(statusText(overview)) + '</span>'
+  return '<footer>' + status +
     '<button class="icon-button' + (overview.scanning ? ' spin' : '') + '" data-action="refresh" aria-label="' + t.refresh + '" title="' + t.refresh + '"' + (overview.scanning ? ' disabled' : '') + '>' + icon('refresh', 15) + '</button></footer>'
 }
 

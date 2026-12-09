@@ -603,3 +603,8 @@ main > section.me-bar { padding: 8px 12px; }
 .period-step .icon-button { width: 20px; height: 28px; }
 .period-step .segmented button { height: 22px; padding: 0 7px; font-size: 12.5px; }
 .rank-table .thead small { margin-left: 4px; color: var(--muted-fg); font-weight: 600; }
+
+/* A downloaded update waits in the bottom line. */
+footer .status.update { color: var(--accent-text); font-weight: 700; }
+footer .status.update.required { color: var(--loss); }
+footer .button.small { height: 24px; padding: 0 10px; font-size: 12px; flex: none; }
