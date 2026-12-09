@@ -636,7 +636,8 @@ footer .button.small { height: 24px; padding: 0 10px; font-size: 12px; flex: non
 .rank-table.paged .trow .pos { font-size: 14px; }
 .me-bar + section.board .rank-table { margin-top: 8px; }
 /* The skin cards in Settings: a picture of each skin in the shown theme, its name and what it is. */
-.skin-setting { flex-direction: column; align-items: stretch; gap: 8px; }
+.skin-picker { width: min(360px, calc(100vw - 32px)); }
+.skin-picker .skin-cards { margin-top: 10px; }
 .skin-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .skin-card { display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 9px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .skin-card img { width: 100%; aspect-ratio: 400 / 440; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--edge); }

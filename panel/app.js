@@ -991,14 +991,23 @@ function languageSetting() {
 }
 
 function themeSetting() {
-  // Each skin as a card with a picture of its ranking in the theme shown, so the look is chosen by sight.
+  // The skin in use, and a button that opens the skins to choose from.
+  const current = SKINS.find(([id]) => id === state.prefs.skin)
+  return '<div class="setting"><div class="text"><div class="title">' + t.skin + '</div><div class="detail">' + current[1] + ' · ' + t.skinNotes[current[0]] + '</div></div>' +
+    '<button type="button" class="button" data-action="skin-picker">' + t.skinChange + '</button></div>' +
+    '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
+    segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>'
+}
+
+/** The window for choosing a skin: each skin as a card with a picture of its ranking in the theme shown. */
+function skinPicker() {
   const cards = SKINS.map(([id, name]) =>
     '<button type="button" class="skin-card" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
     '<img class="for-dark" src="skins/previews/' + id + '-dark.png" alt=""><img class="for-light" src="skins/previews/' + id + '-light.png" alt="">' +
     '<span class="skin-name">' + name + '</span><small>' + t.skinNotes[id] + '</small></button>').join('')
-  return '<div class="setting skin-setting"><div class="text"><div class="title">' + t.skin + '</div></div><div class="skin-cards">' + cards + '</div></div>' +
-    '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
-    segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>'
+  return '<div class="picker-backdrop"><div class="picker skin-picker" role="dialog" aria-modal="true" aria-label="' + esc(t.skinChange) + '">' +
+    '<div class="picker-head">' + t.skinChange + '<button class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
+    '<div class="skin-cards">' + cards + '</div></div></div>'
 }
 
 /** A chosen theme is set on the page; without one, the stylesheet follows the 'dark' class Orca or the app sets. */
@@ -1066,6 +1075,7 @@ function accountPanel(overview) {
 
 /** The window open over the current tab, if any. */
 function overlay() {
+  if (state.skinPicker && state.prefs.tab === 'settings') return skinPicker()
   if (state.avatarPicker && state.prefs.tab === 'usage' && state.overview.account) return avatarPicker()
   if (state.accountPanel && state.prefs.tab === 'usage' && state.overview.account) return accountPanel(state.overview)
   if (state.tierTable && state.prefs.tab === 'usage') return tierTable()
@@ -1771,6 +1781,7 @@ const ACTIONS = {
   'open-website': () => orca.shell?.openExternal(SITE_URL),
   'open-download': () => orca.shell?.openExternal(SITE_URL + '#downloads'),
   'overlay-close': () => {
+    state.skinPicker = false
     state.avatarPicker = false
     state.accountPanel = false
     state.confirmingDelete = false
@@ -1780,6 +1791,7 @@ const ACTIONS = {
     render()
   },
   'tier-table': () => { state.tierTable = true; render() },
+  'skin-picker': () => { state.skinPicker = true; render() },
   'avatar-template': (name) => {
     state.avatarPicker = false
     render()
