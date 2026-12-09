@@ -593,3 +593,13 @@ main > section.me-bar { padding: 8px 12px; }
 .me-chase { flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .me-chase .lead { color: var(--accent-text); font-weight: 700; }
 .me.compact .jump { margin-top: 0; white-space: nowrap; }
+
+/* The board's filters and period on one line. */
+.filters.one-line { display: flex; align-items: center; gap: 6px; }
+.filters.one-line .dropdown { flex: 1 1 0; min-width: 0; }
+.filters.one-line .dropdown.mark-only { flex: none; }
+.filters.one-line .select { height: 28px; padding: 0 8px; font-size: 12.5px; }
+.period-step { display: flex; align-items: center; flex: none; }
+.period-step .icon-button { width: 20px; height: 28px; }
+.period-step .segmented button { height: 22px; padding: 0 7px; font-size: 12.5px; }
+.rank-table .thead small { margin-left: 4px; color: var(--muted-fg); font-weight: 600; }

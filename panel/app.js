@@ -167,18 +167,20 @@ function avatar(login, size, url = null) {
 }
 
 /** A button showing the current choice and, while open, its menu; a pick goes to pickOption under `name`. Options are [value, label] pairs. */
-function dropdown(name, label, options, selected) {
+function dropdown(name, label, options, selected, markOnly = false) {
   const open = state.openDropdown === name
   const current = options.find(([value]) => value === selected) ?? options[0]
-  // An option's third item, when there is one, is a mark drawn before its text (an AI maker's logo).
+  // An option's third item, when there is one, is a mark drawn before its text (an AI maker's logo, a flag).
   const marked = ([, text, mark = '']) => mark + esc(text)
+  // markOnly: closed, the button shows the choice's mark alone (its name is in the menu and the tooltip), to save room.
+  const shown = markOnly && current[2] ? current[2] : marked(current)
   const menu = open
     ? '<div class="dropdown-menu" role="listbox" aria-label="' + esc(label) + '">' + options.map((option) =>
       '<button type="button" role="option" aria-selected="' + (option[0] === selected) + '" data-action="dropdown-pick" data-value="' + esc(name + ':' + option[0]) + '">' +
       '<span class="dropdown-check">' + (option[0] === selected ? icon('check', 13) : '') + '</span>' + marked(option) + '</button>').join('') + '</div>'
     : ''
-  return '<div class="dropdown"><button type="button" class="select" data-action="dropdown" data-value="' + name + '" aria-haspopup="listbox" aria-expanded="' + open + '" aria-label="' + esc(label) + '">' +
-    '<span class="dropdown-text">' + marked(current) + '</span>' + icon('down', 14) + '</button>' + menu + '</div>'
+  return '<div class="dropdown' + (markOnly ? ' mark-only' : '') + '"><button type="button" class="select" data-action="dropdown" data-value="' + name + '" aria-haspopup="listbox" aria-expanded="' + open + '" aria-label="' + esc(label) + '" title="' + esc(current[1]) + '">' +
+    '<span class="dropdown-text">' + shown + '</span>' + icon('down', 14) + '</button>' + menu + '</div>'
 }
 
 /** Options are [value, label] pairs; a third item set to true disables that option alone. */
@@ -576,7 +578,9 @@ function rankTable(board, me) {
     const own = { rank: mine.rank, login: me, country, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
     pinned = '<div class="trow skipped">⋯</div><div class="pinned">' + rankRow(own, me, tokens(own.tokens)) + '</div>'
   }
-  return '<div class="rank-table"><div class="thead"><span>#</span><span>' + t.colPlayer + '</span><span>' + t.tokens + '</span>' +
+  // Without a place of your own (the line above gives the count then), the column says how many are ranked.
+  const ranked = mine?.rank ? '' : ' <small class="num">' + t.ranked(count(board.participants)) + '</small>'
+  return '<div class="rank-table"><div class="thead"><span>#</span><span>' + t.colPlayer + ranked + '</span><span>' + t.tokens + '</span>' +
     '<span>' + t.cost + '</span></div>' + board.entries.map((entry) => rankRow(entry, me, tokens(entry.tokens))).join('') + pinned + '</div>'
 }
 
@@ -668,10 +672,10 @@ function rankingTab(overview) {
 
   // Countries come with the board; a saved country with no one on this board still shows as chosen.
   const boardCountries = board?.countries ?? []
-  const regions = [['all', '🌐 ' + t.worldwide],
-    ...boardCountries.map((entry) => [entry.country, flag(entry.country) + ' ' + countryName(entry.country) + ' · ' + count(entry.participants)])]
+  const regions = [['all', t.worldwide, '🌐 '],
+    ...boardCountries.map((entry) => [entry.country, countryName(entry.country) + ' · ' + count(entry.participants), flag(entry.country) + ' '])]
   if (prefs.country !== 'all' && !boardCountries.some((entry) => entry.country === prefs.country)) {
-    regions.push([prefs.country, flag(prefs.country) + ' ' + countryName(prefs.country)])
+    regions.push([prefs.country, countryName(prefs.country), flag(prefs.country) + ' '])
   }
   let countryNote = ''
   if (prefs.country !== 'all') {
@@ -679,7 +683,7 @@ function rankingTab(overview) {
     const join = account && !(account.showFlag && account.shareCountry) ? ' ' + t.countryBoardJoin(t.showFlag) : ''
     countryNote = '<div class="muted small">' + t.countryBoardNote + join + '</div>'
   }
-  parts.push(boardSection(board, familyDropdown() + dropdown('country', t.countryLabel, regions, prefs.country), countryNote))
+  parts.push(boardSection(board, familyDropdown() + dropdown('country', t.countryLabel, regions, prefs.country, true), countryNote))
   if (state.boardError) parts.push(notice(t.boardFailed, state.boardError, 'error'))
   return parts.join('')
 }
@@ -693,14 +697,14 @@ function familyDropdown() {
 function boardSection(board, filters, note) {
   const { prefs } = state
   const atCurrent = !board || board.periodTo >= todayUtc()
-  // The period's buttons share a line with the period shown, so the board starts higher.
-  const boardParts = ['<div class="controls"><div class="filters">' + filters + '</div>' +
-    '<div class="line"><div class="period"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (board ? '' : ' disabled') + '>' + icon('left', 15) + '</button>' +
-    '<span class="label">' + (board ? periodLabel(board) : '…') + '</span>' +
-    '<button class="icon-button" data-action="next" aria-label="' + t.next + '"' + (atCurrent ? ' disabled' : '') + '>' + icon('right', 15) + '</button>' +
-    // With a place on the board, the line above says how many are ranked.
-    (board && !board.mine?.rank ? '<span class="count num">' + t.ranked(count(board.participants)) + '</span>' : '') + '</div>' +
-    segmented('period', [['day', t.day], ['week', t.week], ['month', t.month]], prefs.period) + '</div>' + note + '</div>']
+  // One line: the filters, then the period's buttons between the arrows to earlier and later periods. Looking at an
+  // earlier period, its button reads that period ("Nov 3", "November") instead of "Day" or "Month".
+  const earlier = board && !atCurrent ? (prefs.period === 'week' ? shortDay(board.periodFrom) + '~' : periodLabel(board)) : null
+  const periods = [['day', t.day], ['week', t.week], ['month', t.month]].map(([value, text]) => [value, value === prefs.period && earlier ? earlier : text])
+  const stepper = '<div class="period-step"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (board ? '' : ' disabled') + '>' + icon('left', 14) + '</button>' +
+    segmented('period', periods, prefs.period) +
+    '<button class="icon-button" data-action="next" aria-label="' + t.next + '"' + (atCurrent ? ' disabled' : '') + '>' + icon('right', 14) + '</button></div>'
+  const boardParts = ['<div class="controls"><div class="filters one-line">' + filters + stepper + '</div>' + note + '</div>']
 
   if (board) {
     const me = state.overview.account?.login
