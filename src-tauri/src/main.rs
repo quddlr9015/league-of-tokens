@@ -2,6 +2,7 @@
 // or the system tray (Windows, Linux), with the worker (worker.rs) reading the AI tools' logs behind it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod api;
+mod limits;
 mod store;
 mod texts;
 mod worker;
@@ -20,7 +21,9 @@ use worker::Worker;
 
 /// The window's first size; dragging its edges changes it, and the size it had when it last hid is kept.
 const WINDOW_WIDTH: f64 = 400.0;
-const WINDOW_HEIGHT: f64 = 640.0;
+const WINDOW_HEIGHT: f64 = 800.0;
+/// The first height before the Usage tab showed subscription limits; a window still at it takes the new one.
+const OLD_WINDOW_HEIGHT: f64 = 640.0;
 const MIN_WIDTH: f64 = 360.0;
 const MAX_WIDTH: f64 = 720.0;
 const MIN_HEIGHT: f64 = 480.0;
@@ -101,14 +104,25 @@ fn app_restart(app: AppHandle) {
 }
 
 /// The worker's status becomes the menu bar text (macOS), the tray tooltip, and the first tray menu line (Linux).
-pub fn set_tray_status(app: &AppHandle, text: &str, tooltip: &str) {
+/// limits has each service's menu bar text, or None to hide its item; on macOS each service has its own item with
+/// its logo (see create_tray). macOS puts an item that shows again leftmost, so they are shown last to first, which
+/// keeps them in order, left of the app's own item.
+pub fn set_tray_status(app: &AppHandle, text: &str, limits: &[(&str, Option<String>)], tooltip: &str) {
     let Some(tray) = app.tray_by_id("main") else { return };
     if cfg!(target_os = "macos") {
-        let _ = tray.set_title(Some(format!(" {text}")));
+        let _ = tray.set_title((!text.is_empty()).then(|| format!(" {text}")));
+        for (service, title) in limits.iter().rev() {
+            let Some(item) = app.tray_by_id(&format!("limit-{service}")) else { continue };
+            let _ = item.set_title(title.as_ref().map(|title| format!(" {title}")));
+            let _ = item.set_visible(title.is_some());
+            let _ = item.set_tooltip(Some(tooltip));
+        }
     }
     let _ = tray.set_tooltip(Some(tooltip));
     if cfg!(target_os = "linux") {
-        *locked(&app.state::<Shell>().tray_text) = Some(text.to_string());
+        let shown = limits.iter().filter_map(|(service, title)| Some(format!("{} {}", limits::name(service), title.as_ref()?)));
+        let line: Vec<String> = shown.chain((!text.is_empty()).then(|| text.to_string())).collect();
+        *locked(&app.state::<Shell>().tray_text) = Some(line.join(" · "));
         refresh_tray_menu(app);
     }
 }
@@ -208,13 +222,37 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    // On macOS each service's subscription limit has its own menu bar item with the service's logo, hidden until there
+    // is something to show (set_tray_status).
+    if cfg!(target_os = "macos") {
+        let logos: [(&str, &[u8], bool); 3] = [
+            ("claude", include_bytes!("../../app/tray-claude@2x.png"), false),
+            ("codex", include_bytes!("../../app/tray-codex@2x.png"), true),
+            ("antigravity", include_bytes!("../../app/tray-antigravity@2x.png"), false),
+        ];
+        for (service, logo, template) in logos {
+            let builder = TrayIconBuilder::with_id(format!("limit-{service}"));
+            let icon = tauri::image::Image::from_bytes(logo)?;
+            // The black OpenAI logo is drawn as a template, so it turns white on a dark menu bar.
+            let builder = if template { builder.icon_templated(icon) } else { builder.icon(icon) };
+            let item = builder
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
+                        toggle_popup(tray.app_handle(), Some(rect));
+                    }
+                })
+                .build(app)?;
+            item.set_visible(false)?;
+        }
+    }
     Ok(())
 }
 
 fn create_popup(app: &AppHandle) -> tauri::Result<()> {
     let saved = worker(app).storage.get(WINDOW_SIZE_KEY);
     let (width, height) = match (saved[0].as_f64(), saved[1].as_f64()) {
-        (Some(width), Some(height)) => (width.clamp(MIN_WIDTH, MAX_WIDTH), height.max(MIN_HEIGHT)),
+        (Some(width), Some(height)) if height != OLD_WINDOW_HEIGHT => (width.clamp(MIN_WIDTH, MAX_WIDTH), height.max(MIN_HEIGHT)),
+        (Some(width), Some(_)) => (width.clamp(MIN_WIDTH, MAX_WIDTH), WINDOW_HEIGHT),
         _ => (WINDOW_WIDTH, WINDOW_HEIGHT),
     };
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -521,10 +559,22 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("League of Tokens could not start")
-        .run(|_app, event| {
-            // The app lives in the menu bar; closing its window does not quit it.
-            if let RunEvent::ExitRequested { code: None, api, .. } = event {
-                api.prevent_exit();
+        .run(|app, event| {
+            // Only macOS reopens a running app.
+            #[cfg(not(target_os = "macos"))]
+            let _ = app;
+            match event {
+                // The app lives in the menu bar; closing its window does not quit it.
+                RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+                // Opening the app again from Finder or Spotlight while it runs starts no second copy on macOS; the running
+                // one is asked to reopen, and shows the window.
+                #[cfg(target_os = "macos")]
+                RunEvent::Reopen { .. } => {
+                    if app.get_webview_window("main").is_some_and(|window| !window.is_visible().unwrap_or(true)) {
+                        toggle_popup(app, None);
+                    }
+                }
+                _ => {}
             }
         });
 }

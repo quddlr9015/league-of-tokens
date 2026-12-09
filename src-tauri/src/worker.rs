@@ -34,9 +34,16 @@ const HERDR_SESSION_OFF_KEY: &str = "herdr-session-off";
 const LANGUAGE_KEY: &str = "language";
 /// The log folders added in Settings, as full paths.
 const ADDED_FOLDERS_KEY: &str = "log-folders";
+/// What the menu bar shows (macOS): each service's limit, the time to its reset, today's usage and this week's rank.
+const MENU_BAR_KEY: &str = "menu-bar";
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const PRICING_MAX_AGE_MS: i64 = DAY_MS;
 const AUTO_SYNC: Duration = Duration::from_secs(10 * 60);
+/// Subscription limits are asked for this often, and again when the window opens if older than LIMITS_ON_OPEN_MS.
+const LIMITS_MAX_AGE_MS: i64 = 5 * 60 * 1000;
+const LIMITS_ON_OPEN_MS: i64 = 60 * 1000;
+/// The menu bar's time to a reset counts down in minutes.
+const STATUS_TICK: Duration = Duration::from_secs(60);
 // The server keeps the last 40 UTC days; one fewer leaves room for a scan that ends at midnight.
 const UPLOAD_DAYS: i64 = 39;
 const MAX_COMMITS_PER_UPLOAD: usize = 5000;
@@ -81,6 +88,10 @@ struct State {
     pending_merge: Option<(String, String)>,
     avatars: HashMap<String, String>,
     avatar_order: VecDeque<String>,
+    /// Each service's subscription limits (limits.rs), in limits::SERVICES order, when it was last asked, and whether it is being asked.
+    limits: Vec<Value>,
+    limits_at: Option<i64>,
+    limits_fetching: bool,
 }
 
 pub struct Worker {
@@ -254,6 +265,9 @@ impl Worker {
                 pending_merge: None,
                 avatars: HashMap::new(),
                 avatar_order: VecDeque::new(),
+                limits: Vec::new(),
+                limits_at: None,
+                limits_fetching: false,
             }),
             log_places: Mutex::new(BTreeMap::new()),
         })
@@ -281,8 +295,61 @@ impl Worker {
         });
     }
 
-    /// Loads what the last run left, shows it, signs in and scans; then scans again every ten minutes.
+    /// The menu bar settings, with their defaults: every service's limit and the time to its reset; no usage or rank.
+    fn menu_bar(&self) -> Value {
+        let saved = self.storage.get(MENU_BAR_KEY);
+        let on = |name: &str, default: bool| saved[name].as_bool().unwrap_or(default);
+        json!({
+            "claude": on("claude", true),
+            "codex": on("codex", true),
+            "antigravity": on("antigravity", true),
+            "resets": on("resets", true),
+            "today": saved["today"].as_str().filter(|shown| ["off", "cost", "tokens"].contains(shown)).unwrap_or("off"),
+            "rank": on("rank", false),
+        })
+    }
+
+    /// Asks the services for their limits unless that was done within max_age_ms, then shows them.
+    fn refresh_limits(&self, max_age_ms: i64) {
+        {
+            let mut state = self.lock();
+            if state.limits_fetching || state.limits_at.is_some_and(|at| now_ms() - at < max_age_ms) {
+                return;
+            }
+            state.limits_fetching = true;
+        }
+        let log_places = self.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let fetched = crate::limits::fetch_all(&log_places);
+        {
+            let mut state = self.lock();
+            let mut limits = Vec::new();
+            for (service, result) in fetched {
+                match result {
+                    crate::limits::Fetched::Limits(found) => limits.push(found),
+                    crate::limits::Fetched::Missing => {}
+                    crate::limits::Fetched::Failed => limits.extend(state.limits.iter().find(|seen| seen["service"] == service).cloned()),
+                }
+            }
+            state.limits = limits;
+            state.limits_at = Some(now_ms());
+            state.limits_fetching = false;
+        }
+        self.publish();
+    }
+
+    /// Loads what the last run left, shows it, signs in and scans; then scans again every ten minutes. Alongside, keeps
+    /// the subscription limits current and the menu bar's countdown to their resets.
     pub fn start(self: &Arc<Self>) {
+        let ticker = self.clone();
+        thread::spawn(move || {
+            // The login shell's CLAUDE_CONFIG_DIR and CODEX_HOME are read first, by the thread below.
+            thread::sleep(Duration::from_secs(5));
+            loop {
+                ticker.refresh_limits(LIMITS_MAX_AGE_MS);
+                ticker.update_status(&ticker.overview());
+                thread::sleep(STATUS_TICK);
+            }
+        });
         let worker = self.clone();
         thread::spawn(move || {
             *worker.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = shell_log_places();
@@ -552,32 +619,68 @@ impl Worker {
             "update": null,
             "folders": state.scan.as_ref().map(|result| json!(result.folders)).unwrap_or_else(|| json!([])),
             "addedFolders": self.added_folders().iter().map(|folder| json!({ "path": folder.to_string_lossy(), "shown": scan::shown(folder) })).collect::<Vec<_>>(),
+            "limits": state.limits,
+            "limitsAt": state.limits_at,
+            "menuBar": self.menu_bar(),
         })
     }
 
-    /// The menu bar text and tooltip: today's tokens and cost, and this week's rank with the gap to the next one up.
+    /// The menu bar (macOS): each shown service's most used limit, with the time to its reset, by the service's logo;
+    /// then today's usage and this week's rank as chosen. Someone without any subscription limits sees today's tokens and
+    /// cost and the week's rank, as before limits were shown. The tooltip has everything, a line each.
     fn update_status(&self, current: &Value) {
         let texts = self.lock().texts;
+        let settings = &current["menuBar"];
         let tokens = compact(current["today"]["tokens"].as_f64().unwrap_or(0.0));
         let cost = format!("{}{:.2}", '$', current["today"]["cost"].as_f64().unwrap_or(0.0));
         let above = &current["rival"]["above"];
-        let mut parts = vec![tokens.clone(), cost.clone()];
-        let mut tooltip = vec![fill(texts.today, &[("tokens", tokens), ("cost", cost)])];
-        if let Some(rank) = current["weekRank"].as_i64() {
+        let rank = current["weekRank"].as_i64();
+        let mut tooltip = Vec::new();
+        let mut titles = Vec::new();
+        let limits = current["limits"].as_array().cloned().unwrap_or_default();
+        for service in crate::limits::SERVICES {
+            let found = limits.iter().find(|limits| limits["service"] == service);
+            let Some((limits, fullest)) = found.and_then(|limits| Some((limits, crate::limits::fullest(limits)?))) else {
+                titles.push((service, None));
+                continue;
+            };
+            let used = format!("{:.0}%", fullest["used"].as_f64().unwrap_or(0.0));
+            let left = fullest["resetsAt"].as_i64().map(|at| time_left(texts, at - now_ms()));
+            let name = [Some(crate::limits::name(service)), limits["plan"].as_str()].into_iter().flatten().collect::<Vec<_>>().join(" ");
+            let reset = left.as_ref().map(|left| format!(" · {}", fill(texts.resets_in, &[("time", left.clone())]))).unwrap_or_default();
+            tooltip.push(format!("{name} · {} {used}{reset}", window_label(texts, fullest)));
+            let shown_left = left.filter(|_| settings["resets"] == true).map(|left| format!(" {left}")).unwrap_or_default();
+            titles.push((service, (settings[service] == true).then(|| format!("{used}{shown_left}"))));
+        }
+        let mut parts = Vec::new();
+        if limits.is_empty() {
+            parts.extend([tokens.clone(), cost.clone()]);
+        } else {
+            match settings["today"].as_str() {
+                Some("cost") => parts.push(cost.clone()),
+                Some("tokens") => parts.push(tokens.clone()),
+                _ => {}
+            }
+        }
+        if let Some(rank) = rank.filter(|_| limits.is_empty() || settings["rank"] == true) {
             let chase = if above.is_null() { String::new() } else { format!(" ▲{}", compact(above["gap"].as_f64().unwrap_or(0.0))) };
             parts.push(format!("#{rank}{chase}"));
+        }
+        tooltip.push(fill(texts.today, &[("tokens", tokens), ("cost", cost)]));
+        if let Some(rank) = rank {
             tooltip.push(fill(texts.week_rank, &[("rank", rank.to_string())]));
         }
         if let Some(login) = above["login"].as_str() {
             tooltip.push(fill(texts.chase, &[("login", login.into()), ("gap", compact(above["gap"].as_f64().unwrap_or(0.0)))]));
         }
         tooltip.push(texts.click_to_open.into());
-        let text = if current["scannedAt"].is_null() { "…".to_string() } else { parts.join(" · ") };
+        let text = if current["scannedAt"].is_null() && limits.is_empty() { "…".to_string() } else { parts.join(" · ") };
         let tooltip = match current["error"].as_str() {
             Some(error) => error.chars().take(256).collect(),
-            None => tooltip.join(" · "),
+            None => tooltip.join("
+"),
         };
-        crate::set_tray_status(&self.app, &text, &tooltip);
+        crate::set_tray_status(&self.app, &text, &titles, &tooltip);
     }
 
     fn publish(&self) -> Value {
@@ -628,6 +731,9 @@ impl Worker {
 
     /// Scans, uploads when signed in and reloads the account; a scan already running answers what is known.
     pub fn sync(self: &Arc<Self>) -> Value {
+        // Opening the window or pressing refresh brings the limits up to date too.
+        let worker = self.clone();
+        thread::spawn(move || worker.refresh_limits(LIMITS_ON_OPEN_MS));
         {
             let mut state = self.lock();
             if state.scanning {
@@ -1020,6 +1126,17 @@ impl Worker {
                 self.sync_in_background();
                 Ok(self.publish())
             }
+            // Changes some of the menu bar settings: { claude, codex, antigravity, resets, today, rank }.
+            "menubar.set" => {
+                let mut settings = self.menu_bar();
+                for (name, value) in input.as_object().into_iter().flatten() {
+                    if settings.get(name).is_some_and(|known| std::mem::discriminant(known) == std::mem::discriminant(value)) {
+                        settings[name] = value.clone();
+                    }
+                }
+                self.storage.set(MENU_BAR_KEY, settings);
+                Ok(self.publish())
+            }
             "alerts.set" => {
                 let on = input["on"].as_bool().unwrap_or(true);
                 self.lock().alerts = on;
@@ -1043,5 +1160,36 @@ fn add_usage(list: &mut Vec<(Maker, i64, f64)>, family: Maker, tokens: i64, cost
             known.2 += cost;
         }
         None => list.push((family, tokens, cost)),
+    }
+}
+
+/// "weekly", "5h", a model's name, or a group's ("Gemini weekly").
+fn window_label(texts: &Texts, window: &Value) -> String {
+    let label = match window["kind"].as_str() {
+        Some("week") => texts.limit_week.to_string(),
+        Some("session") => texts.limit_session.to_string(),
+        _ => window["name"].as_str().unwrap_or_default().to_string(),
+    };
+    match window["group"].as_str() {
+        Some(group) => format!("{group} {label}"),
+        None => label,
+    }
+}
+
+/// The time to a reset as its two largest units: "3d 15h", "20h 5m", "42m" (at least a minute); a zero second unit is left out.
+fn time_left(texts: &Texts, ms: i64) -> String {
+    let minutes = (ms.max(0) / 60_000).max(1);
+    let (days, hours, minutes) = (minutes / (24 * 60), minutes / 60 % 24, minutes % 60);
+    let unit = |template: &str, amount: i64| fill(template, &[("n", amount.to_string())]);
+    let (first, second) = if days > 0 {
+        (unit(texts.days, days), (hours > 0).then(|| unit(texts.hours, hours)))
+    } else if hours > 0 {
+        (unit(texts.hours, hours), (minutes > 0).then(|| unit(texts.minutes, minutes)))
+    } else {
+        (unit(texts.minutes, minutes), None)
+    };
+    match second {
+        Some(second) => format!("{first}{}{second}", texts.unit_gap),
+        None => first,
     }
 }

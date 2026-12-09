@@ -1,6 +1,7 @@
 // The League of Tokens panel: draws what the worker (src-tauri/src/worker.rs) reports and sends the person's
 // choices back with orca.plugin.request. The whole panel is redrawn from `state` on each change.
 import { FAMILIES, FAMILY_IDS, familyColor, familyDot, rankSplit, stackBar } from './families.js'
+import { logo } from './logos.js'
 import { createMap, usageColor, usageStep } from './map.js'
 import { LANGUAGES, matchLanguage, stringsFor } from './strings.js'
 
@@ -170,13 +171,15 @@ function avatar(login, size, url = null) {
 function dropdown(name, label, options, selected) {
   const open = state.openDropdown === name
   const current = options.find(([value]) => value === selected) ?? options[0]
+  // An option's third item, when there is one, is a mark drawn before its text (an AI maker's logo).
+  const marked = ([, text, mark = '']) => mark + esc(text)
   const menu = open
-    ? '<div class="dropdown-menu" role="listbox" aria-label="' + esc(label) + '">' + options.map(([value, text]) =>
-      '<button type="button" role="option" aria-selected="' + (value === selected) + '" data-action="dropdown-pick" data-value="' + esc(name + ':' + value) + '">' +
-      '<span class="dropdown-check">' + (value === selected ? icon('check', 13) : '') + '</span>' + esc(text) + '</button>').join('') + '</div>'
+    ? '<div class="dropdown-menu" role="listbox" aria-label="' + esc(label) + '">' + options.map((option) =>
+      '<button type="button" role="option" aria-selected="' + (option[0] === selected) + '" data-action="dropdown-pick" data-value="' + esc(name + ':' + option[0]) + '">' +
+      '<span class="dropdown-check">' + (option[0] === selected ? icon('check', 13) : '') + '</span>' + marked(option) + '</button>').join('') + '</div>'
     : ''
   return '<div class="dropdown"><button type="button" class="select" data-action="dropdown" data-value="' + name + '" aria-haspopup="listbox" aria-expanded="' + open + '" aria-label="' + esc(label) + '">' +
-    '<span class="dropdown-text">' + esc(current[1]) + '</span>' + icon('down', 14) + '</button>' + menu + '</div>'
+    '<span class="dropdown-text">' + marked(current) + '</span>' + icon('down', 14) + '</button>' + menu + '</div>'
 }
 
 /** Options are [value, label] pairs; a third item set to true disables that option alone. */
@@ -374,10 +377,10 @@ function chartCard(overview) {
     '<div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div></section>'
 }
 
-/** The models used most over the last 30 days, a line each: name, share bar, tokens, cost and share. */
-function modelsCard(overview) {
+/** The models used most over the last 30 days, a line each: name, share bar, tokens, cost and share; up to shown of them. */
+function modelsCard(overview, shown) {
   const total = Math.max(1, overview.last30.tokens)
-  const rows = overview.topModels.map((model) => {
+  const rows = overview.topModels.slice(0, shown).map((model) => {
     const share = (model.tokens / total) * 100
     return '<div class="model-row"><strong title="' + esc(model.model) + '">' + esc(model.model) + '</strong>' +
       '<div class="meter"><span style="width:' + share + '%;background:' + familyColor(model.family) + '"></span></div>' +
@@ -386,9 +389,68 @@ function modelsCard(overview) {
   return '<section class="card"><h2>' + t.topModels + '</h2>' + (rows || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
 }
 
-/** How much the user uses and on what, then where they stand this month. */
+// ---- Subscription limits ----
+
+/** The services whose limits the worker reads (src-tauri/src/limits.rs), with their names and logos. */
+const SERVICES = [['claude', 'Claude', 'claude'], ['codex', 'Codex', 'gpt'], ['antigravity', 'Antigravity', 'antigravity']]
+const IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent)
+
+/** The time to a reset as its two largest units, "3d 15h", "20h 5m" or "42m"; a zero second unit is left out. */
+function timeLeft(ms) {
+  const total = Math.max(1, Math.floor(ms / 60000))
+  const [days, hours, minutes] = [Math.floor(total / 1440), Math.floor(total / 60) % 24, total % 60]
+  const [first, second] = days > 0
+    ? [t.limitDays(days), hours > 0 ? t.limitHours(hours) : '']
+    : hours > 0 ? [t.limitHours(hours), minutes > 0 ? t.limitMinutes(minutes) : ''] : [t.limitMinutes(minutes), '']
+  return second ? first + t.unitGap + second : first
+}
+
+/** "weekly", "5h", a model's name, or a group's ("Gemini weekly"). */
+function windowLabel(window) {
+  const label = { week: t.limitWeek, session: t.limitSession }[window.kind] ?? window.name
+  return window.group ? window.group + ' ' + label : label
+}
+
+/** The window a service is closest to running out of: the one the menu bar shows. */
+const fullest = (service) => service.windows.reduce((top, window) => (window.used > top.used ? window : top))
+
+/** "96% 3d 15h", as a service shows in the menu bar; without the time when that is turned off or the window has not started. */
+function menuBarText(service, settings) {
+  const top = fullest(service)
+  const left = settings.resets && top.resetsAt ? ' ' + timeLeft(top.resetsAt - Date.now()) : ''
+  return Math.round(top.used) + '%' + left
+}
+
+/**
+ * Each subscription the person has here: its plan, when its fullest limit resets, and a bar per limit, gold from 70% and
+ * red from 90%. Limits of a group of models (Antigravity's Gemini and Claude/GPT) share a line led by the group's name.
+ */
+function limitsCard(overview) {
+  if (overview.limits.length === 0) return ''
+  const now = Date.now()
+  const rows = overview.limits.map((service) => {
+    const [, name, logoId] = SERVICES.find(([id]) => id === service.service)
+    const top = fullest(service)
+    const reset = top.resetsAt ? '<small class="limit-reset">' + esc(t.resetsIn(timeLeft(top.resetsAt - now))) + '</small>' : ''
+    const bar = (window) => {
+      const tone = window.used >= 90 ? ' hot' : window.used >= 70 ? ' warm' : ''
+      const title = window.resetsAt ? ' title="' + esc(t.resetsIn(timeLeft(window.resetsAt - now))) + '"' : ''
+      return '<div class="limit-bar' + tone + '"' + title + '><span>' + esc(windowLabel({ ...window, group: null })) + '</span>' +
+        '<div class="meter"><span style="width:' + window.used + '%"></span></div><b class="num">' + Math.round(window.used) + '%</b></div>'
+    }
+    const groups = [...new Set(service.windows.map((window) => window.group))]
+    const bars = groups.map((group) => '<div class="limit-bars' + (group ? ' grouped' : '') + '">' + (group ? '<span class="limit-group">' + esc(group) + '</span>' : '') +
+      service.windows.filter((window) => window.group === group).map(bar).join('') + '</div>').join('')
+    return '<div class="limit"><div class="limit-head">' + logo(logoId, 16) + '<strong>' + name + '</strong>' +
+      (service.plan ? '<small>' + esc(service.plan) + '</small>' : '') + reset + '</div>' + bars + '</div>'
+  }).join('')
+  return '<section class="card limits-card"><h2>' + t.limitsTitle + (overview.limitsAt ? '<small>' + ago(overview.limitsAt) + '</small>' : '') + '</h2>' + rows + '</section>'
+}
+
+/** How much of their subscriptions the user has left, how much they use and on what, then where they stand this month. */
 function recordTab(overview) {
-  const usage = chartCard(overview) + modelsCard(overview)
+  // With the limits on top, three models keep the tab on one screen.
+  const usage = limitsCard(overview) + chartCard(overview) + modelsCard(overview, overview.limits.length > 0 ? 3 : 5)
   if (!overview.account) return signInCard(overview) + usage + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
   return profileHeader(overview) + error + usage
@@ -569,7 +631,7 @@ function countryRows(countryBoard, mine) {
       (entry.country === mine ? '<span class="you">' + t.yourCountry + '</span>' : '') + '</span>' +
       '<span class="amount num">' + tokens(entry.tokens) + entry.unit + '</span></div>' +
       '<div class="meter"><span style="width:' + (entry.tokens / peak) * 100 + '%;background:' + usageColor(usageStep(entry.tokens, peak)) + '"></span></div>' +
-      '<div class="line muted small"><span>' + t.members(count(entry.members)) + (leader ? ' · ' + familyDot(leader.family) + t.mostUsed(leader.label, leader.share) : '') + '</span>' +
+      '<div class="line muted small"><span>' + t.members(count(entry.members)) + (leader ? ' · ' + (logo(leader.family, 12) ?? familyDot(leader.family)) + t.mostUsed(leader.label, leader.share) : '') + '</span>' +
       '<span class="num">' + money(entry.cost) + entry.unit + '</span></div></div></div>'
   }).join('') + '</div>'
 }
@@ -631,7 +693,7 @@ function rankingTab(overview) {
 }
 
 function familyDropdown() {
-  const families = [['all', t.allAis], ...FAMILY_IDS.map((family) => [family, familyLabel(family)])]
+  const families = [['all', t.allAis], ...FAMILY_IDS.map((family) => [family, familyLabel(family), logo(family, 14) ?? ''])]
   return dropdown('family', 'AI', families, state.prefs.family)
 }
 
@@ -722,9 +784,10 @@ function leagueSettings(league) {
 
 // ---- Settings ----
 
-function setting(action, title, detail, checked, disabled = false) {
+function setting(action, title, detail, checked, disabled = false, value = null) {
   return '<div class="setting' + (disabled ? ' disabled' : '') + '"><div class="text"><div class="title">' + title + '</div><div class="detail">' + detail + '</div></div>' +
-    '<button class="switch" role="switch" aria-checked="' + checked + '" aria-label="' + esc(title) + '" data-action="' + action + '"' + (disabled ? ' disabled' : '') + '></button></div>'
+    '<button class="switch" role="switch" aria-checked="' + checked + '" aria-label="' + esc(title) + '" data-action="' + action + '"' +
+    (value ? ' data-value="' + esc(value) + '"' : '') + (disabled ? ' disabled' : '') + '></button></div>'
 }
 
 function languageSetting() {
@@ -839,7 +902,7 @@ function connectionsCard(overview) {
 
 const groupTitle = (title) => '<h2 class="group-title">' + title + '</h2>'
 
-const FOLDER_TOOLS = [['claude', 'Claude Code', '#E5875F'], ['codex', 'Codex', '#5B8DEF']]
+const FOLDER_TOOLS = [['claude', 'Claude Code', 'claude'], ['codex', 'Codex', 'gpt']]
 
 /**
  * The folders the last scan read Claude Code's and Codex's logs from, by tool, and the button to add one. An added
@@ -863,9 +926,9 @@ function foldersGroup(overview) {
   }
   // A folder just removed stays in the last scan's list until the next scan ends; it is hidden at once.
   const listed = overview.folders.filter((folder) => folder.source !== 'added' || addedPath(folder.path))
-  const tools = FOLDER_TOOLS.map(([tool, name, color]) => {
+  const tools = FOLDER_TOOLS.map(([tool, name, logoId]) => {
     const folders = listed.filter((folder) => folder.tool === tool)
-    return '<div class="folder-tool"><span class="folder-dot" style="background:' + color + '"></span>' + name + '</div>' +
+    return '<div class="folder-tool">' + logo(logoId, 15) + name + '</div>' +
       '<div class="identities">' + (folders.map(folderRow).join('') || '<div class="muted small">' + t.folderNone + '</div>') + '</div>'
   }).join('')
   const waiting = unread.length === 0 ? '' : '<div class="identities">' +
@@ -876,16 +939,47 @@ function foldersGroup(overview) {
     '<div class="muted small">' + t.folderHint + '</div></section>'
 }
 
+/**
+ * What the macOS menu bar shows: each service's limit (by its logo), the time to the reset, today's usage and this
+ * week's rank, with a preview. Windows and Linux trays take no text, so they have no such settings.
+ */
+function menuBarGroup(overview) {
+  if (!IS_MAC) return ''
+  const settings = overview.menuBar
+  const found = (id) => overview.limits.find((service) => service.service === id)
+  const services = SERVICES.map(([id, name]) => {
+    const service = found(id)
+    const top = service && fullest(service)
+    const detail = service ? [service.plan, windowLabel(top) + ' ' + Math.round(top.used) + '%'].filter(Boolean).map(esc).join(' · ') : t.limitNone
+    return setting('menubar-toggle', t.menuBarLimit(name), detail, settings[id] && Boolean(service), !service, id)
+  }).join('')
+  const today = '<div class="setting"><div class="text"><div class="title">' + t.menuBarToday + '</div></div>' +
+    segmented('menubar-today', [['off', t.menuBarOff], ['cost', t.menuBarCost], ['tokens', t.menuBarTokens]], settings.today) + '</div>'
+  // The preview follows the worker's update_status: with no limits at all the bar keeps today's usage and the rank.
+  const shown = SERVICES.filter(([id]) => settings[id] && found(id))
+    .map(([id, , logoId]) => '<span class="mb-item">' + logo(logoId, 13) + esc(menuBarText(found(id), settings)) + '</span>')
+  const parts = []
+  const todayText = { cost: '$' + overview.today.cost.toFixed(2), tokens: tokens(overview.today.tokens) }
+  if (overview.limits.length === 0) parts.push(tokens(overview.today.tokens), todayText.cost)
+  else if (todayText[settings.today]) parts.push(todayText[settings.today])
+  if (overview.weekRank && (overview.limits.length === 0 || settings.rank)) parts.push('#' + overview.weekRank)
+  // The services' items sit left of the app's (set_tray_status in main.rs).
+  const preview = '<div class="menubar-preview">' + shown.join('') + '<span class="mb-item"><img src="logo.png" alt="">' + esc(parts.join(' · ')) + '</span></div>'
+  return groupTitle(t.groupMenuBar) + '<section class="stack"><div class="muted small">' + t.menuBarDetail + '</div>' + services +
+    setting('menubar-toggle', t.menuBarResets, '', settings.resets, false, 'resets') + today +
+    setting('menubar-toggle', t.menuBarRank, '', settings.rank, false, 'rank') + preview + '</section>'
+}
+
 function settingsTab(overview) {
   const account = overview.account
   const appGroup = groupTitle(t.groupApp) + '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + themeSetting() + languageSetting() + '</section>'
-  if (!account) return signInCard(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+  if (!account) return signInCard(overview) + menuBarGroup(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
   return groupTitle(t.groupVisibility) + '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     setting('toggle-flag', t.showFlag, t.showFlagDetail, account.showFlag && account.shareCountry, !account.shareCountry) + '</section>' +
-    foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+    menuBarGroup(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
 }
 
 // ---- World map ----
@@ -1316,6 +1410,8 @@ const ACTIONS = {
   'toggle-commits': () => run('account.set', { shareCommits: !state.overview.account.shareCommits }),
   'toggle-country': () => run('account.set', { shareCountry: !state.overview.account.shareCountry }),
   'toggle-alerts': () => run('alerts.set', { on: !state.overview.alerts }),
+  'menubar-toggle': (name) => run('menubar.set', { [name]: !state.overview.menuBar[name] }),
+  'menubar-today': (shown) => run('menubar.set', { today: shown }),
   'folder-add': () => changeFolders('folders.add'),
   'folder-remove': (value) => changeFolders('folders.remove', { path: value }),
   'toggle-flag': () => run('account.set', { showFlag: !state.overview.account.showFlag }),

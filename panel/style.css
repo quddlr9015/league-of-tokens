@@ -184,7 +184,7 @@ main > section.profile {
 .tier-table p { margin: 0; }
 .profile .progress { position: relative; margin-top: 10px; }
 .profile .progress-track { background: var(--tint); }
-.chart { display: flex; align-items: flex-end; gap: 2px; height: 52px; }
+.chart { display: flex; align-items: flex-end; gap: 2px; height: 44px; }
 .bar { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column-reverse; gap: 1px; }
 /* Each maker's part lightens toward its top; the top part of a bar gets the rounded corners. */
 .bar > span { flex: none; background: linear-gradient(to top, var(--c), color-mix(in srgb, var(--c) 72%, #fff)); }
@@ -502,7 +502,6 @@ img.avatar { object-fit: cover; background: var(--card); }
 .dropdown-check { width: 14px; flex: none; display: inline-flex; }
 .setting { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .folder-tool { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-weight: 700; font-size: 13px; }
-.folder-dot { width: 8px; height: 8px; border-radius: 50%; }
 .folder-row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-row .title .path { font-family: var(--orca-font-mono); font-size: 12.5px; }
 .folder-tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted-fg); background: var(--muted); vertical-align: 1px; }
@@ -546,3 +545,32 @@ img.avatar { object-fit: cover; background: var(--card); }
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; }
 }
 
+
+/* AI makers' logos (panel/logos.js); one-colour ones take the text colour. */
+.logo { display: inline-flex; flex: none; vertical-align: -2px; }
+.logo svg { width: 100%; height: 100%; }
+.select .logo, .dropdown-menu .logo { margin-right: 6px; }
+.line .logo { margin-right: 3px; }
+
+/* Subscription limits on the Usage tab: a service a line, its limits two to a row. */
+.limits-card .limit + .limit { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--edge); }
+.limit-head { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.limit-head strong { font-weight: 800; }
+.limit-head small { color: var(--fg-2); font-size: 12px; font-weight: 600; }
+.limit-head .limit-reset { margin-left: auto; color: var(--muted-fg); font-size: 11px; white-space: nowrap; }
+.limit-bars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; margin-top: 4px; padding-left: 22px; }
+.limit-bars.grouped { grid-template-columns: 74px repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+.limit-group { color: var(--fg); font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.limit-bar { display: grid; grid-template-columns: auto minmax(24px, 1fr) 34px; align-items: center; gap: 7px; color: var(--fg-2); font-size: 11.5px; }
+.limit-bar > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.limit-bar .meter { margin-top: 0; }
+.limit-bar .meter span { background: var(--win); }
+.limit-bar.warm .meter span { background: var(--gold); }
+.limit-bar.hot .meter span { background: var(--loss); }
+.limit-bar b { text-align: right; font-size: 14px; font-weight: 800; color: var(--fg); }
+.limit-bar.hot b { color: var(--loss); }
+
+/* Settings: a preview of the macOS menu bar. */
+.menubar-preview { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+.mb-item { display: inline-flex; align-items: center; gap: 4px; }
+.mb-item img { width: 14px; height: 14px; border-radius: 3px; }
