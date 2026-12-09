@@ -1,0 +1,128 @@
+/* New skins, explored on this branch (brand-exploration): the brief's three palettes, each with its own type and shapes.
+   Classic is style.css as it is; a skin sets data-skin on the page and overrides its variables, dark and light.
+   Pace: lime, Space Grotesk numbers, firm corners. Ember: coral, heavy Inter numbers, round corners.
+   Signal: mint, IBM Plex Mono numbers, small corners and hairlines. Fonts are SIL OFL 1.1 (see fonts/LICENSES.md). */
+@font-face { font-family: "Inter"; font-weight: 100 900; font-display: swap; src: url("fonts/inter.woff2") format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 300 700; font-display: swap; src: url("fonts/space-grotesk.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url("fonts/ibm-plex-mono-500.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 600 800; font-display: swap; src: url("fonts/ibm-plex-mono-600.woff2") format("woff2"); }
+
+/* Shared by the new skins, dark. */
+html[data-skin] {
+  --page: #101114; --surface: #17181C; --card: #1F2025; --border: #2A2B31; --edge: #212227;
+  --fg: #F5F5F7; --fg-2: #C2C3CA; --muted-fg: #A0A0AA; --tint: rgb(255 255 255 / 0.05);
+  --hero: linear-gradient(180deg, #16171B, var(--page));
+  --win: #6E9BFF; --win-bg: #18213A; --win-line: #26375E;
+  --loss: #FF6B6B; --loss-bg: #2B1A1C; --loss-line: #4A2629;
+  --track: #24252B; --shadow: 0 12px 32px rgb(0 0 0 / 0.55);
+  --tier-iron: #8A8F99; --tier-bronze: #C07B4A; --tier-silver: #AEB8C6; --tier-gold: #E1B847; --tier-platinum: #4FB8AA;
+  --tier-emerald: #47C27E; --tier-diamond: #6F9DFF; --tier-master: #A77CF4; --tier-grandmaster: #F0686A; --tier-challenger: #F5D061;
+  --ui: "Inter", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --on-accent: #101114;
+}
+/* Shared, light. */
+html[data-skin]:not(.dark):not([data-theme="dark"]), html[data-skin][data-theme="light"] {
+  --page: #F7F8FA; --surface: #FFFFFF; --card: #F0F1F4; --border: #E1E3E8; --edge: #ECEDF1;
+  --fg: #111216; --fg-2: #474A55; --muted-fg: #6B6E79; --tint: rgb(17 18 22 / 0.05);
+  --hero: linear-gradient(180deg, #FFFFFF, var(--page));
+  --win: #2F62D8; --win-bg: #EEF3FF; --win-line: #CFDCF9;
+  --loss: #D23B3B; --loss-bg: #FFF1F1; --loss-line: #F5CACA;
+  --track: #E6E8EE; --shadow: 0 12px 32px rgb(17 18 22 / 0.12);
+  --tier-iron: #646973; --tier-bronze: #9A5A2C; --tier-silver: #66748A; --tier-gold: #A57E0E; --tier-platinum: #1D8A7C;
+  --tier-emerald: #1C8C4E; --tier-diamond: #3466DB; --tier-master: #7E4AD6; --tier-grandmaster: #C93A3C; --tier-challenger: #9B7400;
+}
+
+/* Pace (palette A). */
+html[data-skin="pace"] {
+  --accent: #B8F34A; --accent-hover: #A6E237; --accent-text: #C9F76E; --accent-soft: rgb(184 243 74 / 0.12);
+  --radius: 10px; --display: "Space Grotesk", "Inter", "Pretendard", sans-serif;
+}
+html[data-skin="pace"]:not(.dark):not([data-theme="dark"]), html[data-skin="pace"][data-theme="light"] {
+  --accent: #4D7C0F; --accent-hover: #406A0B; --accent-text: #3F6A0A; --accent-soft: rgb(77 124 15 / 0.10); --on-accent: #FFFFFF;
+}
+/* Ember (palette B). */
+html[data-skin="ember"] {
+  --accent: #FF7548; --accent-hover: #FF6433; --accent-text: #FF9A78; --accent-soft: rgb(255 117 72 / 0.13);
+  --radius: 14px; --display: "Inter", "Pretendard", sans-serif;
+}
+html[data-skin="ember"]:not(.dark):not([data-theme="dark"]), html[data-skin="ember"][data-theme="light"] {
+  --accent: #C2410C; --accent-hover: #A8380A; --accent-text: #B13C0C; --accent-soft: rgb(194 65 12 / 0.09); --on-accent: #FFFFFF;
+}
+/* Signal (palette C). */
+html[data-skin="signal"] {
+  --accent: #55D6BE; --accent-hover: #43C8AF; --accent-text: #7DE3D0; --accent-soft: rgb(85 214 190 / 0.12);
+  --radius: 8px; --display: "IBM Plex Mono", "Inter", "Pretendard", monospace;
+}
+html[data-skin="signal"]:not(.dark):not([data-theme="dark"]), html[data-skin="signal"][data-theme="light"] {
+  --accent: #0F7F6C; --accent-hover: #0C6E5D; --accent-text: #0B6F5E; --accent-soft: rgb(15 127 108 / 0.09); --on-accent: #FFFFFF;
+}
+
+/* What the skins change beyond colours: the UI font, numbers, buttons on the accent, and the flat medals. */
+html[data-skin] body { font-family: var(--ui); font-feature-settings: "tnum" 1, "cv11" 1; }
+html[data-skin] .button.primary, html[data-skin] .pager-number[aria-current="true"] { color: var(--on-accent); }
+html[data-skin] .switch[aria-checked="true"]::after { background: var(--on-accent); }
+html[data-skin="pace"] .num { font-weight: 700; letter-spacing: -0.01em; }
+html[data-skin="ember"] .num { font-weight: 800; letter-spacing: -0.03em; }
+html[data-skin="signal"] .num { font-weight: 600; letter-spacing: -0.02em; }
+html[data-skin="signal"] main > section, html[data-skin="signal"] .notice { box-shadow: none; border-color: var(--edge); }
+html[data-skin] .emblem.ghost { opacity: 0.08; }
+html[data-skin] .trophy { width: 26px; height: 26px; }
+html[data-skin] .trophy b { top: 50%; transform: translateY(-50%); font-size: 14px; color: var(--fg); }
+html[data-skin] .trophy:has(img[src*="gold"]) b { color: #101114; }
+
+/* The tier bar fills in the tier's own colour, flat. The rank pill and the accent notice follow the skin's accent. */
+html[data-skin] .progress-track i { background: var(--tier); }
+html[data-skin] .rank-pill { background: var(--accent-soft); color: var(--accent-text); }
+html[data-skin] .notice.accent { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+/* Pace: the profile's tier mark is a hairline, not a ghost picture. */
+html[data-skin] .profile { background: var(--surface); }
+
+/* ---- Structure: each skin arranges the same parts its own way. ---- */
+
+/* Pace: sport. No boxes around the usage parts, only space and rules; big numbers, the first one in the accent; tab underline thick. */
+html[data-skin="pace"] main > section:not(.board):not(.profile):not(.me-bar) { background: none; border: 0; border-radius: 0; padding: 12px 2px; }
+html[data-skin="pace"] main > section + section:not(.board) { border-top: 1px solid var(--border); }
+html[data-skin="pace"] .card > h2 { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-fg); }
+html[data-skin="pace"] .sum-figures, html[data-skin="pace"] .sum-figures.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+html[data-skin="pace"] .sum-figures div { background: none; padding: 0; }
+html[data-skin="pace"] .sum-figures span.num, html[data-skin="pace"] .sum-figures.four span.num { font-size: 26px; letter-spacing: -0.03em; }
+html[data-skin="pace"] .sum-figures div:first-child span.num { color: var(--accent-text); }
+html[data-skin="pace"] .sum-figures small:first-child { text-transform: uppercase; letter-spacing: 0.05em; font-size: 10.5px; font-weight: 700; }
+html[data-skin="pace"] .tab[aria-selected="true"] { color: var(--accent-text); }
+html[data-skin="pace"] .tab[aria-selected="true"]::after { border-bottom-width: 3px; }
+html[data-skin="pace"] .limit-bar .meter { height: 7px; }
+html[data-skin="pace"] .p-name { font-size: 20px; letter-spacing: -0.03em; }
+
+/* Signal: developer tool. Hairline outlines, numbers in a grid with ruled cells, mono labels, flat chart in the accent. */
+html[data-skin="signal"] main > section, html[data-skin="signal"] .notice { background: transparent; border-color: var(--border); }
+html[data-skin="signal"] .sum-figures, html[data-skin="signal"] .sum-figures.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+html[data-skin="signal"] .sum-figures div { background: none; border-radius: 0; padding: 9px 11px; }
+html[data-skin="signal"] .sum-figures div:nth-child(odd) { border-right: 1px solid var(--border); }
+html[data-skin="signal"] .sum-figures div:nth-child(n+3) { border-top: 1px solid var(--border); }
+html[data-skin="signal"] .sum-figures span.num, html[data-skin="signal"] .sum-figures.four span.num { font-size: 20px; }
+html[data-skin="signal"] .card > h2, html[data-skin="signal"] .sum-figures small:first-child, html[data-skin="signal"] .tab, html[data-skin="signal"] .group-title { font-family: var(--display); font-weight: 500; letter-spacing: 0; }
+html[data-skin="signal"] .chart .bar span { background: var(--accent) !important; opacity: 0.85; }
+html[data-skin="signal"] .chart .bar span + span { opacity: 0.45; }
+html[data-skin="signal"] .limit-bar .meter span { background: var(--accent); }
+html[data-skin="signal"] .limit-bar.warm .meter span { background: var(--gold); }
+html[data-skin="signal"] .limit-bar.hot .meter span { background: var(--loss); }
+html[data-skin="signal"] .profile .avatar { border-radius: 8px; }
+
+/* Ember: health tracker. Big rounded cards, tinted tiles, the first figure in the accent, active tab as a filled pill. */
+html[data-skin="ember"] main { gap: 10px; }
+html[data-skin="ember"] main > section, html[data-skin="ember"] .notice { background: var(--card); border-color: transparent; }
+html[data-skin="ember"] .sum-figures, html[data-skin="ember"] .sum-figures.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+html[data-skin="ember"] .sum-figures div { background: var(--surface); border-radius: 12px; padding: 10px 12px; }
+html[data-skin="ember"] .sum-figures span.num, html[data-skin="ember"] .sum-figures.four span.num { font-size: 24px; }
+html[data-skin="ember"] .sum-figures div:first-child span.num { color: var(--accent-text); }
+html[data-skin="ember"] .chart .bar span { background: var(--accent) !important; }
+html[data-skin="ember"] .chart .bar span + span { opacity: 0.55; }
+html[data-skin="ember"] .tabs { gap: 6px; border-bottom: 0; padding-bottom: 6px; }
+html[data-skin="ember"] .tab { padding: 5px 12px; border-radius: 999px; }
+html[data-skin="ember"] .tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+html[data-skin="ember"] .tab[aria-selected="true"]::after { content: none; }
+html[data-skin="ember"] .limit-bar .meter { height: 8px; border-radius: 4px; }
+html[data-skin="ember"] .profile .avatar { border-radius: 50%; }
+html[data-skin] .sum-figures small.num { font-size: 12px; letter-spacing: 0; color: var(--fg-2); }
+/* The tier bar: flat, in the next tier's colour, wherever it is drawn. */
+html[data-skin] .progress-track i { background: var(--tier) !important; }

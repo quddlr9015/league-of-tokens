@@ -61,7 +61,9 @@ const state = {
     tab: 'usage', scope: 'people', rankView: 'summary', period: 'month', family: 'all', country: 'all', league: null, mapLayer: 'usage',
     countryMeasure: 'total', language: 'system',
     /** 'system' follows Orca's or the system's appearance; 'light' and 'dark' keep that one. */
-    theme: 'system'
+    theme: 'system',
+    /** The look: 'classic' (style.css as it was) or one of the new skins (skins/skins.css). */
+    skin: 'classic'
   },
   /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
   avatars: {},
@@ -229,9 +231,13 @@ function seasonTier(monthTokens, rank, season) {
 const tierName = (tier) => t.tierNames[tier]
 
 /** A tier's emblem; null draws the unranked one. */
+/** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
+const SKINS = [['classic', 'Classic'], ['pace', 'Pace'], ['ember', 'Ember'], ['signal', 'Signal']]
+const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '/' + id + '.png' : 'skins/' + folder + '/' + id + '.svg')
+
 function emblem(tier, size, className = '') {
   const id = tier === null ? 'iron' : TIERS[tier].id
-  return '<img class="emblem' + (tier === null ? ' unranked' : '') + (className ? ' ' + className : '') + '" src="tiers/' + id + '.png" width="' + size + '" height="' + size + '" alt="">'
+  return '<img class="emblem' + (tier === null ? ' unranked' : '') + (className ? ' ' + className : '') + '" src="' + skinPicture('tiers', id) + '" width="' + size + '" height="' + size + '" alt="">'
 }
 
 /** Someone's tier from this month's worldwide board, or null when that board does not list them. */
@@ -517,7 +523,7 @@ function meCard(overview, board) {
 
 /** First, second and third place: a gold, silver or bronze trophy with the place written large on its cup. */
 function trophy(rank) {
-  return '<span class="trophy" role="img" aria-label="' + rank + '"><img src="trophies/' + ['gold', 'silver', 'bronze'][rank - 1] + '.png" alt="">' +
+  return '<span class="trophy" role="img" aria-label="' + rank + '"><img src="' + skinPicture('trophies', ['gold', 'silver', 'bronze'][rank - 1]) + '" alt="">' +
     '<b class="num">' + rank + '</b></span>'
 }
 
@@ -850,12 +856,15 @@ function languageSetting() {
 }
 
 function themeSetting() {
-  return '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
+  return '<div class="setting"><div class="text"><div class="title">' + t.skin + '</div></div>' + segmented('skin', SKINS, state.prefs.skin) + '</div>' +
+    '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
     segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>'
 }
 
 /** A chosen theme is set on the page; without one, the stylesheet follows the 'dark' class Orca or the app sets. */
 function applyTheme() {
+  if (state.prefs.skin === 'classic') delete document.documentElement.dataset.skin
+  else document.documentElement.dataset.skin = state.prefs.skin
   if (state.prefs.theme === 'system') delete document.documentElement.dataset.theme
   else document.documentElement.dataset.theme = state.prefs.theme
 }
@@ -1460,6 +1469,11 @@ const ACTIONS = {
   tab: (value) => choose({ tab: value }),
   theme: (value) => {
     state.prefs.theme = value
+    applyTheme()
+    choose({})
+  },
+  skin: (value) => {
+    state.prefs.skin = value
     applyTheme()
     choose({})
   },

@@ -1,6 +1,7 @@
 // Panel text in the eight languages the panel offers. The person picks one in Settings, or it
 // follows the system language; a language it does not have reads English.
 const en = {
+  skin: 'Skin',
   rankSummary: 'Summary',
   rankAll: 'All',
   rankHidden: (n) => '⋯ ' + n + ' more ⋯',
@@ -237,6 +238,7 @@ const en = {
 }
 
 const ko = {
+  skin: '스킨',
   rankSummary: '요약',
   rankAll: '전체 순위',
   rankHidden: (n) => '⋯ ' + n + '명 ⋯',
@@ -473,6 +475,7 @@ const ko = {
 }
 
 const ja = {
+  skin: 'スキン',
   rankSummary: '概要',
   rankAll: '全順位',
   rankHidden: (n) => '⋯ ' + n + ' 人 ⋯',
@@ -709,6 +712,7 @@ const ja = {
 }
 
 const zhHans = {
+  skin: '皮肤',
   rankSummary: '概览',
   rankAll: '全部排名',
   rankHidden: (n) => '⋯ ' + n + ' 人 ⋯',
@@ -945,6 +949,7 @@ const zhHans = {
 }
 
 const zhHant = {
+  skin: '外觀主題',
   rankSummary: '概覽',
   rankAll: '全部排名',
   rankHidden: (n) => '⋯ ' + n + ' 人 ⋯',
@@ -1162,6 +1167,7 @@ const zhHant = {
 }
 
 const es = {
+  skin: 'Estilo',
   rankSummary: 'Resumen',
   rankAll: 'Todo',
   rankHidden: (n) => '⋯ ' + n + ' más ⋯',
@@ -1398,6 +1404,7 @@ const es = {
 }
 
 const fr = {
+  skin: 'Habillage',
   rankSummary: 'Résumé',
   rankAll: 'Tout',
   rankHidden: (n) => '⋯ ' + n + ' de plus ⋯',
@@ -1634,6 +1641,7 @@ const fr = {
 }
 
 const de = {
+  skin: 'Design',
   rankSummary: 'Übersicht',
   rankAll: 'Alle',
   rankHidden: (n) => '⋯ ' + n + ' weitere ⋯',
