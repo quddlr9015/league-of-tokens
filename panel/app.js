@@ -158,7 +158,6 @@ function ago(ms) {
 }
 
 /** A flag after a login, for accounts that chose to show theirs. */
-const loginFlag = (country) => (country ? '<span class="login-flag" title="' + esc(countryName(country)) + '">' + flag(country) + '</span>' : '')
 
 /** The person's picture once the worker has fetched it, else their initial on a color picked from the login. */
 function avatar(login, size, url = null) {
@@ -266,7 +265,6 @@ const monthShort = (day) => new Date(day + 'T00:00:00Z').toLocaleDateString(lang
 /** The profile: picture, name, the tiers of the last three saved seasons, and under the name the button that scans and uploads again. */
 function profileHeader(overview) {
   const account = overview.account
-  const ownFlag = account.showFlag && account.shareCountry ? loginFlag(account.country) : ''
   const seasons = (state.pastMonths ?? []).map((month) => {
     // The server saves the tier a season ended on; seasons saved before it did go by place.
     const past = month.tier ?? tierOf(month.rank, month.participants)
@@ -274,7 +272,7 @@ function profileHeader(overview) {
   }).join('')
   const standing = seasonStanding()
   // The picture and the labelled button both open the account window, where the picture and the name are changed; an image dropped on the picture is uploaded.
-  const name = '<div class="p-name">' + esc(account.login) + ownFlag +
+  const name = '<div class="p-name">' + esc(account.login) +
     '<button class="p-account" data-action="account-panel" title="' + esc(t.accountSettings) + '">' + icon('settings', 13) + t.editProfile + '</button></div>'
   return '<section class="profile">' + emblem(tierFor(account.login), 120, 'ghost') +
     '<div class="p-row"><button class="avatar-edit avatar-drop" data-action="account-panel" title="' + esc(t.accountSettings) + '" aria-label="' + esc(t.accountSettings) + '">' +
@@ -610,7 +608,7 @@ function rankRow(entry, me, amount) {
   const movement = 'previousRank' in entry ? change(entry) : ''
   const place = entry.rank && entry.rank <= 3 ? trophy(entry.rank) : (entry.rank ?? '–')
   return '<div class="trow' + (entry.login === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
-    '<span class="who">' + avatar(entry.login, 28, pictureOf(entry)) + '<span class="who-text"><strong>' + esc(entry.login) + loginFlag(entry.country) +
+    '<span class="who">' + avatar(entry.login, 28, pictureOf(entry)) + '<span class="who-text"><strong>' + esc(entry.login) +
     (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
     '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
     '<span class="val num">' + amount + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
@@ -642,7 +640,7 @@ function playerCard({ entry, board }) {
   return '<div class="picker-backdrop"><div class="picker player-card" role="dialog" aria-modal="true" aria-label="' + esc(entry.login) + '">' +
     '<button class="icon-button close" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button>' +
     avatar(entry.login, 72, pictureOf(entry)) +
-    '<div class="name">' + esc(entry.login) + loginFlag(entry.country) + '</div>' + tierLabel(tier) +
+    '<div class="name">' + esc(entry.login) + '</div>' + tierLabel(tier) +
     '<div class="player-stats">' + stat(esc(periodLabel(board)), rankText(entry.rank)) + stat(t.tokens, tokens(entry.tokens)) + stat(t.cost, money(entry.cost)) + '</div>' +
     github + '</div></div>'
 }
@@ -679,7 +677,7 @@ function rankTable(board, me) {
   if (summary && rank) {
     // Someone off the public boards is not among the lines; their own row goes in at their place.
     const account = state.overview.account
-    const own = { rank, login: me, country: account.showFlag && account.shareCountry ? account.country : null, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
+    const own = { rank, login: me, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
     const lines = nearby.some((entry) => entry.rank === rank) ? nearby : [...nearby, own].sort((a, b) => a.rank - b.rank)
     const near = lines.filter((entry) => Math.abs(entry.rank - rank) <= SUMMARY_AROUND)
     const top = board.entries.filter((entry) => entry.rank <= SUMMARY_TOP && entry.rank < near[0].rank)
@@ -801,26 +799,13 @@ function rankingTab(overview) {
   const scope = segmented('scope', [['people', t.people], ['leagues', t.leagues]], state.prefs.scope)
   if (state.prefs.scope === 'countries') return '<div class="scope">' + scope + '</div>' + countriesView(overview)
   if (state.prefs.scope === 'leagues') return '<div class="scope">' + scope + '</div>' + leaguesView(overview)
-  const { board, prefs } = state
+  const { board } = state
   const parts = ['<div class="scope">' + scope + '</div>']
   if (!overview.account) parts.push(signInCard(overview))
   // The full ranking has no row of yours on most pages, so it keeps your place above it; the summary shows your row.
   else if (board && state.boardPage !== null) parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
-
-  // Countries come with the board; a saved country with no one on this board still shows as chosen.
-  const boardCountries = board?.countries ?? []
-  const regions = [['all', t.worldwide, '🌐 '],
-    ...boardCountries.map((entry) => [entry.country, countryName(entry.country) + ' · ' + count(entry.participants), flag(entry.country) + ' '])]
-  if (prefs.country !== 'all' && !boardCountries.some((entry) => entry.country === prefs.country)) {
-    regions.push([prefs.country, countryName(prefs.country), flag(prefs.country) + ' '])
-  }
-  let countryNote = ''
-  if (prefs.country !== 'all') {
-    const account = overview.account
-    const join = account && !(account.showFlag && account.shareCountry) ? ' ' + t.countryBoardJoin(t.showFlag) : ''
-    countryNote = '<div class="muted small">' + t.countryBoardNote + join + '</div>'
-  }
-  parts.push(boardSection(board, familyDropdown() + dropdown('country', t.countryLabel, regions, prefs.country, true), countryNote))
+  // The board is worldwide for now; the country filter comes back with the countries' board.
+  parts.push(boardSection(board, familyDropdown(), ''))
   if (state.boardError) parts.push(notice(t.boardFailed, state.boardError, 'error'))
   return parts.join('')
 }
@@ -1123,8 +1108,7 @@ function settingsTab(overview) {
   return menuBarGroup(overview) + appGroup + groupTitle(t.groupVisibility) + '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
-    setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
-    setting('toggle-flag', t.showFlag, t.showFlagDetail, account.showFlag && account.shareCountry, !account.shareCountry) + '</section>' +
+    setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) + '</section>' +
     foldersGroup(overview) + notice(t.privacyTitle, t.privacy)
 }
 
@@ -1614,7 +1598,6 @@ const ACTIONS = {
   'menubar-today': (shown) => run('menubar.set', { today: shown }),
   'folder-add': () => changeFolders('folders.add'),
   'folder-remove': (value) => changeFolders('folders.remove', { path: value }),
-  'toggle-flag': () => run('account.set', { showFlag: !state.overview.account.showFlag }),
   'avatar-choice': (value) => {
     state.avatarPicker = false
     return run('avatar.set', { choice: value })
@@ -1775,8 +1758,9 @@ orca.plugin.on('overview.changed', (overview) => {
 
 const saved = await orca.storage.get(PREFS_KEY).catch(() => null)
 if (saved && typeof saved === 'object') Object.assign(state.prefs, saved)
-// Someone who last looked at the countries' board, now left out, opens on the people's.
+// Someone who last looked at the countries' board or one country's people, both left out for now, opens on everyone.
 if (state.prefs.scope === 'countries') state.prefs.scope = 'people'
+state.prefs.country = 'all'
 applyTheme()
 applyLanguage()
 render()
