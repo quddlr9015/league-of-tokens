@@ -598,6 +598,8 @@ function rankTable(board, me) {
     const chase = above ? '<div class="trow chase num">▲ ' + t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - mine.tokens)))) + '</div>' : ''
     return row(entry) + chase
   }
+  // A board of one page shows whole in the summary too.
+  if (view === 'summary' && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + board.entries.map(ownRow).join('') + '</div>'
   if (view === 'summary' && rank) {
     // Someone off the public boards is not among the lines; their own row goes in at their place.
     const account = state.overview.account
@@ -788,7 +790,8 @@ function leaguesView(overview) {
     iconButton('league-dialog', 'create', 'plus', t.leagueAdd) + '</div>' +
     '<div class="muted small">' + (state.inviteCopied ? t.leagueCopied : t.leagueInvite + ' <span class="num">' + shownCode(league) + '</span>') + '</div></div>']
   const board = state.leagueBoard
-  if (board) parts.push('<section>' + meCard(overview, board) + '</section>')
+  // As on the people's board, the summary shows your row and only the full ranking keeps your place above it.
+  if (board && state.prefs.rankView === 'all') parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
   parts.push(boardSection(board, familyDropdown(), ''))
   parts.push(error)
   return parts.join('')
