@@ -878,6 +878,8 @@ impl Worker {
                 "entries": entries_of(&reply["entries"]),
                 "countries": [],
                 "mine": standing_of(&reply["mine"]),
+                // The lines around your place, for the board's summary; absent on servers from before it.
+                "nearby": Some(entries_of(&reply["mine"]["nearby"])).filter(|lines| lines.as_array().is_some_and(|lines| !lines.is_empty())),
                 "thresholds": null,
             }));
         }
