@@ -984,13 +984,14 @@ function menuBarGroup(overview) {
 function settingsTab(overview) {
   const account = overview.account
   const appGroup = groupTitle(t.groupApp) + '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + themeSetting() + languageSetting() + '</section>'
-  if (!account) return menuBarGroup(overview) + signInCard(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
-  return menuBarGroup(overview) + groupTitle(t.groupVisibility) + '<section class="stack">' +
+  // The menu bar and the app's own settings come first, as everyone changes those.
+  if (!account) return menuBarGroup(overview) + appGroup + signInCard(overview) + foldersGroup(overview) + notice(t.privacyTitle, t.privacy)
+  return menuBarGroup(overview) + appGroup + groupTitle(t.groupVisibility) + '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     setting('toggle-flag', t.showFlag, t.showFlagDetail, account.showFlag && account.shareCountry, !account.shareCountry) + '</section>' +
-    foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+    foldersGroup(overview) + notice(t.privacyTitle, t.privacy)
 }
 
 // ---- World map ----
