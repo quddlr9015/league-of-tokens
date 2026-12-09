@@ -58,7 +58,7 @@ const state = {
   /** The user's last three saved seasons, newest first ({ season: "YYYY-MM", rank, participants }), null until asked for. */
   pastMonths: null,
   prefs: {
-    tab: 'usage', scope: 'people', rankView: 'summary', period: 'month', family: 'all', country: 'all', league: null, mapLayer: 'usage',
+    tab: 'usage', scope: 'people', period: 'month', family: 'all', country: 'all', league: null, mapLayer: 'usage',
     countryMeasure: 'total', language: 'system',
     /** 'system' follows Orca's or the system's appearance; 'light' and 'dark' keep that one. */
     theme: 'system',
@@ -657,14 +657,14 @@ const SUMMARY_AROUND = 2
 
 /**
  * The board, as a summary (the top three, then the two above you, you and the two below, with how far the one just
- * above is) or as the full ranking ten to a page, opening on your page. People without a place see the top ten.
+ * above is) with a way into the full ranking, or as the full ranking ten to a page once a page is opened.
+ * People without a place see the full ranking from the top.
  */
 function rankTable(board, me) {
   const mine = board.mine
   const rank = mine?.rank ?? null
-  const view = state.prefs.rankView
-  const toggle = segmented('rank-view', [['summary', t.rankSummary], ['all', t.rankAll]], view)
-  const head = '<div class="thead"><span>#</span><span>' + toggle + '</span><span>' + t.tokens + '</span><span>' + t.cost + '</span></div>'
+  const summary = state.boardPage === null
+  const head = '<div class="thead"><span>#</span><span>' + t.colPlayer + '</span><span>' + t.tokens + '</span><span>' + t.cost + '</span></div>'
   const row = (entry) => rankRow(entry, me, tokens(entry.tokens))
   // The rows near you come with the board (nearby) when you are past its top; on a short board they are in it.
   const nearby = board.nearby ?? board.entries
@@ -675,8 +675,8 @@ function rankTable(board, me) {
     return row(entry) + chase
   }
   // A board of one page shows whole in the summary too.
-  if (view === 'summary' && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + board.entries.map(ownRow).join('') + '</div>'
-  if (view === 'summary' && rank) {
+  if (summary && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + board.entries.map(ownRow).join('') + '</div>'
+  if (summary && rank) {
     // Someone off the public boards is not among the lines; their own row goes in at their place.
     const account = state.overview.account
     const own = { rank, login: me, country: account.showFlag && account.shareCountry ? account.country : null, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
@@ -684,22 +684,28 @@ function rankTable(board, me) {
     const near = lines.filter((entry) => Math.abs(entry.rank - rank) <= SUMMARY_AROUND)
     const top = board.entries.filter((entry) => entry.rank <= SUMMARY_TOP && entry.rank < near[0].rank)
     const hidden = near[0].rank - (top.length ? top[top.length - 1].rank : 0) - 1
-    const gap = hidden > 0 ? '<div class="trow skipped">' + t.rankHidden(count(hidden)) + '</div>' : ''
+    // The rows left out between the top and you open the full ranking; near the top there are none, so it goes below.
+    const seeAll = '<b>' + t.rankSeeAll + ' ' + icon('right', 12) + '</b>'
+    const gap = hidden > 0 ? '<button class="trow see-all" data-action="board-page" data-value="0"><span>' + t.rankHidden(count(hidden)) + '</span>' + seeAll + '</button>' : ''
+    const below = hidden > 0 ? '' : '<button class="trow see-all" data-action="board-page" data-value="0">' + seeAll + '</button>'
     const race = state.prefs.skin === 'pace' ? raceTrack(board, me) : ''
-    return race + '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + '</div>'
+    return race + '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + below + '</div>'
   }
   const pages = Math.max(1, Math.ceil(board.participants / PAGE_SIZE))
   const myPage = rank ? Math.floor((rank - 1) / PAGE_SIZE) : 0
-  const page = Math.min(state.boardPage ?? myPage, pages - 1)
+  const page = Math.min(state.boardPage ?? 0, pages - 1)
+  // Someone with a place came here from the summary and can go back to it.
+  const back = rank ? '<div class="board-mode"><button class="board-back" data-action="board-summary">' + icon('left', 12) + ' ' + t.rankSummary + '</button>' +
+    '<span class="muted small">' + t.rankAll + '</span></div>' : ''
   // The board comes with its top 100; a page past them is asked for in hundreds as it is opened.
   const loaded = board.entries.concat(...Object.values(state.boardPages))
   const shown = loaded.filter((entry) => entry.rank > page * PAGE_SIZE && entry.rank <= (page + 1) * PAGE_SIZE)
   if (shown.length === 0) {
     void loadBoardPage(Math.floor((page * PAGE_SIZE) / SERVER_PAGE) * SERVER_PAGE)
-    return '<div class="rank-table paged">' + head + '<div class="empty-text">…</div></div>' + pager(page, pages, rank ? myPage : null)
+    return back + '<div class="rank-table paged">' + head + '<div class="empty-text">…</div></div>' + pager(page, pages, rank ? myPage : null)
   }
   // The line above the board says how far the next one up is, so your row here does not.
-  return '<div class="rank-table paged">' + head + shown.map(row).join('') + '</div>' + pager(page, pages, rank ? myPage : null)
+  return back + '<div class="rank-table paged">' + head + shown.map(row).join('') + '</div>' + pager(page, pages, rank ? myPage : null)
 }
 
 /** Page buttons: the first and last page, the ones around the shown page, and gaps between. */
@@ -798,7 +804,7 @@ function rankingTab(overview) {
   const parts = ['<div class="scope">' + scope + '</div>']
   if (!overview.account) parts.push(signInCard(overview))
   // The full ranking has no row of yours on most pages, so it keeps your place above it; the summary shows your row.
-  else if (board && prefs.rankView === 'all') parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
+  else if (board && state.boardPage !== null) parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
 
   // Countries come with the board; a saved country with no one on this board still shows as chosen.
   const boardCountries = board?.countries ?? []
@@ -868,7 +874,7 @@ function leaguesView(overview) {
     '<div class="muted small">' + (state.inviteCopied ? t.leagueCopied : t.leagueInvite + ' <span class="num">' + shownCode(league) + '</span>') + '</div></div>']
   const board = state.leagueBoard
   // As on the people's board, the summary shows your row and only the full ranking keeps your place above it.
-  if (board && state.prefs.rankView === 'all') parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
+  if (board && state.boardPage !== null) parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
   parts.push(boardSection(board, familyDropdown(), ''))
   parts.push(error)
   return parts.join('')
@@ -1529,7 +1535,7 @@ function choose(changes) {
 
 function chooseBoard(changes, boardDate = null) {
   state.boardDate = boardDate
-  // A new board opens on your page again, and its later hundreds are asked for again.
+  // A new board opens on the summary again, and its later hundreds are asked for again.
   state.boardPage = null
   state.boardPages = {}
   choose(changes)
@@ -1554,8 +1560,8 @@ const ACTIONS = {
   },
   period: (value) => chooseBoard({ period: value }),
   scope: (value) => chooseBoard({ scope: value }),
-  'rank-view': (value) => { state.boardPage = null; choose({ rankView: value }) },
   'board-page': (value) => { state.boardPage = Number(value); render() },
+  'board-summary': () => { state.boardPage = null; render() },
   'country-measure': (value) => choose({ countryMeasure: value }),
   country: (value) => selectCountry(value, true),
   'country-ranking': (value) => chooseBoard({ scope: 'people', country: value }),
@@ -1586,8 +1592,9 @@ const ACTIONS = {
   'account-panel': () => { state.accountPanel = true; render() },
   'jump-me': () => {
     // In the full ranking your row is on your page; in the summary it is always shown.
-    if (state.prefs.rankView === 'all' && state.boardPage !== null) {
-      state.boardPage = null
+    const rank = shownBoard()?.mine?.rank
+    if (state.boardPage !== null && rank) {
+      state.boardPage = Math.floor((rank - 1) / PAGE_SIZE)
       render()
     }
     const row = document.querySelector('.board .trow.self')
