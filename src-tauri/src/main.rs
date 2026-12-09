@@ -462,13 +462,19 @@ fn carry_over_login_item(app: &AppHandle) {
 /// The Electron versions update the app with Squirrel, which renames the app to its new program's name when that
 /// differs from the app's. 1.7.0's Mac program was named league-of-tokens at first, so an update from an Electron version
 /// left league-of-tokens.app; the app takes its own name back, unless something else already has it.
+/// macOS keeps the path the program was started from, which the rename leaves pointing nowhere: starting the scan
+/// (scan_in_child) and installing an update would then fail with "No such file or directory". So the program starts
+/// itself again from the renamed app, before anything else runs.
 #[cfg(target_os = "macos")]
 fn restore_app_name() {
-    let Some(bundle) = std::env::current_exe().ok().and_then(|program| program.ancestors().nth(3).map(std::path::Path::to_path_buf)) else { return };
+    use std::os::unix::process::CommandExt;
+    let Ok(program) = std::env::current_exe() else { return };
+    let (Some(bundle), Some(name)) = (program.ancestors().nth(3), program.file_name()) else { return };
     let renamed = bundle.file_name().is_some_and(|name| name == "league-of-tokens.app");
     let proper = bundle.with_file_name("League of Tokens.app");
-    if renamed && !proper.exists() {
-        let _ = std::fs::rename(&bundle, &proper);
+    if renamed && !proper.exists() && std::fs::rename(bundle, &proper).is_ok() {
+        // Returns only when the program could not be started; this one then goes on as it is.
+        let _ = std::process::Command::new(proper.join("Contents/MacOS").join(name)).args(std::env::args_os().skip(1)).exec();
     }
 }
 
@@ -476,6 +482,8 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(worker::SCAN_ARGUMENT) {
         std::process::exit(worker::scan_and_print());
     }
+    #[cfg(target_os = "macos")]
+    restore_app_name();
     tauri::Builder::default()
         // Opening the app again (Finder, Start menu) shows the window.
         .plugin(tauri_plugin_single_instance::init(|app, _arguments, _folder| {
@@ -500,8 +508,6 @@ fn main() {
             app.manage(worker.clone());
             #[cfg(windows)]
             carry_over_login_item(&handle);
-            #[cfg(target_os = "macos")]
-            restore_app_name();
             create_tray(&handle)?;
             create_popup(&handle)?;
             worker.start();
