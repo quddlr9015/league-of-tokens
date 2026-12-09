@@ -558,6 +558,8 @@ impl Worker {
         let mut per_day: HashMap<String, Map<String, Value>> = HashMap::new();
         let mut models: Vec<(String, Maker, i64, f64)> = Vec::new();
         let mut mix: Vec<(Maker, i64, f64)> = Vec::new();
+        // Every day's tokens and cost, for the streak and the records (activity_of).
+        let mut daily: BTreeMap<String, (i64, f64)> = BTreeMap::new();
         for (day, data) in state.scan.iter().flat_map(|result| result.days.iter()) {
             let (mut tokens, mut cost) = (0i64, 0f64);
             let mut families: Vec<(Maker, i64, f64)> = Vec::new();
@@ -582,6 +584,7 @@ impl Worker {
             }
             let split = families.iter().map(|(family, tokens, cost)| (family.id().to_string(), json!({ "tokens": tokens, "cost": cost }))).collect();
             per_day.insert(day.clone(), split);
+            daily.insert(day.clone(), (tokens, cost));
             let in_range = [*day == today_day, day.as_str() >= this_week.as_str(), day.starts_with(&this_month), day.as_str() >= since_30.as_str()];
             for (range, inside) in ranges.iter_mut().zip(in_range) {
                 if inside {
@@ -612,6 +615,7 @@ impl Worker {
             "month": totals(ranges[2]),
             "last30": totals(ranges[3]),
             "recent": recent,
+            "activity": activity_of(&daily, &today_day),
             "topModels": models.iter().take(5).map(|(model, family, tokens, cost)| json!({ "model": model, "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
             "mix": mix.iter().map(|(family, tokens, cost)| json!({ "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
             "account": state.account,
@@ -1212,4 +1216,62 @@ fn time_left(texts: &Texts, ms: i64) -> String {
         Some(second) => format!("{first}{}{second}", texts.unit_gap),
         None => first,
     }
+}
+
+/** A day counts as active when it has any tokens. */
+const ACTIVE_TOKENS: i64 = 1;
+/** A week of this many tokens is a big week. */
+const BIG_WEEK_TOKENS: i64 = 1_000_000_000;
+
+/**
+ * The habits behind the usage, from every day the logs reach (UTC days, as the board): the streak of active days up to
+ * today (still alive when only today is missing), the longest one, this week day by day, the best day and week, the
+ * weeks of BIG_WEEK_TOKENS or more, and the cost of a million tokens this week against last week's.
+ */
+fn activity_of(daily: &BTreeMap<String, (i64, f64)>, today: &str) -> Value {
+    let active = |day: &str| daily.get(day).is_some_and(|(tokens, _)| *tokens >= ACTIVE_TOKENS);
+    let day_at = |offset: i64| NaiveDate::parse_from_str(today, "%Y-%m-%d").map(|date| (date + chrono::Duration::days(offset)).format("%Y-%m-%d").to_string()).unwrap_or_default();
+    let start = if active(today) { 0 } else { -1 };
+    let streak = (0..).take_while(|back| active(&day_at(start - back))).count();
+    let mut longest = 0;
+    let mut run = 0;
+    let mut previous: Option<NaiveDate> = None;
+    for (day, (tokens, _)) in daily {
+        let Ok(date) = NaiveDate::parse_from_str(day, "%Y-%m-%d") else { continue };
+        if *tokens < ACTIVE_TOKENS {
+            continue;
+        }
+        run = if previous.is_some_and(|before| date - before == chrono::Duration::days(1)) { run + 1 } else { 1 };
+        longest = longest.max(run);
+        previous = Some(date);
+    }
+    let this_week = week_start(today);
+    let week: Vec<Value> = (0..7)
+        .map(|index| {
+            let day = NaiveDate::parse_from_str(&this_week, "%Y-%m-%d").map(|date| (date + chrono::Duration::days(index)).format("%Y-%m-%d").to_string()).unwrap_or_default();
+            let (tokens, cost) = daily.get(&day).copied().unwrap_or((0, 0.0));
+            json!({ "day": day, "tokens": tokens, "cost": cost, "future": day.as_str() > today })
+        })
+        .collect();
+    let mut weeks: BTreeMap<String, (i64, f64)> = BTreeMap::new();
+    for (day, (tokens, cost)) in daily {
+        let entry = weeks.entry(week_start(day)).or_insert((0, 0.0));
+        entry.0 += tokens;
+        entry.1 += cost;
+    }
+    let best_day = daily.iter().max_by_key(|(_, (tokens, _))| *tokens).filter(|(_, (tokens, _))| *tokens > 0);
+    let best_week = weeks.iter().max_by_key(|(_, (tokens, _))| *tokens).filter(|(_, (tokens, _))| *tokens > 0);
+    let last_week = NaiveDate::parse_from_str(&this_week, "%Y-%m-%d").map(|date| (date - chrono::Duration::days(7)).format("%Y-%m-%d").to_string()).unwrap_or_default();
+    let per_million = |(tokens, cost): (i64, f64)| (tokens > 0).then(|| cost / tokens as f64 * 1e6);
+    json!({
+        "streak": streak,
+        "longestStreak": longest,
+        "activeDays": daily.values().filter(|(tokens, _)| *tokens >= ACTIVE_TOKENS).count(),
+        "week": week,
+        "bestDay": best_day.map(|(day, (tokens, cost))| json!({ "day": day, "tokens": tokens, "cost": cost })),
+        "bestWeek": best_week.map(|(week, (tokens, cost))| json!({ "week": week, "tokens": tokens, "cost": cost })),
+        "bigWeeks": weeks.values().filter(|(tokens, _)| *tokens >= BIG_WEEK_TOKENS).count(),
+        "costPerMillion": weeks.get(&this_week).copied().and_then(per_million),
+        "lastCostPerMillion": weeks.get(&last_week).copied().and_then(per_million),
+    })
 }

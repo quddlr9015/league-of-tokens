@@ -1,6 +1,17 @@
 // Panel text in the eight languages the panel offers. The person picks one in Settings, or it
 // follows the system language; a language it does not have reads English.
 const en = {
+  daysUnit: (n) => n === 1 ? ' day' : ' days',
+  streakDays: (n) => n === 1 ? 'day in a row' : 'days in a row',
+  streakBest: (n) => 'Best ' + n,
+  streakWeek: (n) => n + ' of 7 this week',
+  recordsTitle: 'Personal records',
+  recordStreak: 'Longest streak',
+  recordDay: 'Best day',
+  recordWeek: 'Best week',
+  recordBigWeeks: 'Weeks over 1B tokens',
+  recordEfficiency: 'Cost per 1M tokens this week',
+  recordVsLast: (change) => change + ' vs last week',
   tabToday: 'Today',
   tabActivity: 'Activity',
   levelNames: ['Rookie', 'Starter', 'Club', 'Regional', 'National', 'Pro', 'Elite', 'All-Star', 'Legend', 'Champion'],
@@ -241,6 +252,17 @@ const en = {
 }
 
 const ko = {
+  daysUnit: () => '일',
+  streakDays: () => '일 연속',
+  streakBest: (n) => '최고 ' + n + '일',
+  streakWeek: (n) => '이번 주 ' + n + '/7일',
+  recordsTitle: '개인 기록',
+  recordStreak: '최장 연속',
+  recordDay: '최고의 날',
+  recordWeek: '최고의 주',
+  recordBigWeeks: '1B 토큰 넘은 주',
+  recordEfficiency: '이번 주 1M 토큰당 비용',
+  recordVsLast: (change) => '지난주 대비 ' + change,
   tabToday: '오늘',
   tabActivity: '기록',
   levelNames: ['루키', '스타터', '클럽', '리저널', '내셔널', '프로', '엘리트', '올스타', '레전드', '챔피언'],
@@ -481,6 +503,17 @@ const ko = {
 }
 
 const ja = {
+  daysUnit: () => '日',
+  streakDays: () => '日連続',
+  streakBest: (n) => '最高 ' + n + '日',
+  streakWeek: (n) => '今週 ' + n + '/7日',
+  recordsTitle: '自己ベスト',
+  recordStreak: '最長連続',
+  recordDay: 'ベストデイ',
+  recordWeek: 'ベストウィーク',
+  recordBigWeeks: '1Bトークンを超えた週',
+  recordEfficiency: '今週の100万トークンあたりのコスト',
+  recordVsLast: (change) => '先週比 ' + change,
   tabToday: '今日',
   tabActivity: '記録',
   levelNames: ['ルーキー', 'スターター', 'クラブ', 'リージョナル', 'ナショナル', 'プロ', 'エリート', 'オールスター', 'レジェンド', 'チャンピオン'],
@@ -721,6 +754,9 @@ const ja = {
 }
 
 const zhHans = {
+  streakDays: () => '天连续',
+  streakBest: (n) => '最长 ' + n + ' 天',
+  streakWeek: (n) => '本周 ' + n + '/7 天',
   tabToday: '今天',
   tabActivity: '记录',
   skin: '皮肤',
@@ -962,6 +998,9 @@ const zhHans = {
 const zhHant = {
   // Simplified Chinese first, then what Traditional Chinese writes its own way.
   ...zhHans,
+  streakDays: () => '天連續',
+  streakBest: (n) => '最長 ' + n + ' 天',
+  streakWeek: (n) => '本週 ' + n + '/7 天',
   skin: '外觀主題',
   rankSummary: '概覽',
   rankAll: '全部排名',
@@ -1181,6 +1220,9 @@ const zhHant = {
 }
 
 const es = {
+  streakDays: (n) => n === 1 ? 'día seguido' : 'días seguidos',
+  streakBest: (n) => 'Récord ' + n,
+  streakWeek: (n) => n + ' de 7 esta semana',
   tabToday: 'Hoy',
   tabActivity: 'Actividad',
   skin: 'Estilo',
@@ -1420,6 +1462,9 @@ const es = {
 }
 
 const fr = {
+  streakDays: (n) => n === 1 ? 'jour d’affilée' : 'jours d’affilée',
+  streakBest: (n) => 'Record ' + n,
+  streakWeek: (n) => n + ' sur 7 cette semaine',
   tabToday: 'Aujourd’hui',
   tabActivity: 'Activité',
   skin: 'Habillage',
@@ -1659,6 +1704,9 @@ const fr = {
 }
 
 const de = {
+  streakDays: (n) => n === 1 ? 'Tag in Folge' : 'Tage in Folge',
+  streakBest: (n) => 'Rekord ' + n,
+  streakWeek: (n) => n + ' von 7 diese Woche',
   tabToday: 'Heute',
   tabActivity: 'Aktivität',
   skin: 'Design',

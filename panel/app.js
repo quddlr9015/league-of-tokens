@@ -99,6 +99,7 @@ const ICONS = {
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
+  up: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -466,14 +467,73 @@ function todayTab(overview) {
   const hero = '<section class="today-hero"><small>' + t.today + '</small><span class="num big">' + money(overview.today.cost) + '</span>' +
     '<span class="num">' + t.tokensUnit(tokens(overview.today.tokens)) + '</span>' +
     '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + money(overview.week.cost) + '</span><span class="num muted">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span></div></section>'
-  if (!overview.account) return signInCard(overview) + hero + limitsCard(overview) + tierCard(overview)
+  if (!overview.account) return signInCard(overview) + hero + streakCard(overview) + limitsCard(overview) + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
-  return profileHeader(overview) + error + hero + limitsCard(overview)
+  return profileHeader(overview) + error + hero + streakCard(overview) + limitsCard(overview)
 }
 
-/** Every period, the 30 days and the models used most, on the Activity tab. */
+/** Every period, the 30 days and the models used most, on the Activity tab; Pace leads with your records. */
 function activityTab(overview) {
-  return chartCard(overview) + modelsCard(overview, 5)
+  return (state.prefs.skin === 'pace' ? recordsCard(overview) : '') + chartCard(overview) + modelsCard(overview, 5)
+}
+
+/**
+ * The streak of days you used AI, and this week day by day (UTC days, as the board): a filled day had usage, an outlined
+ * one is today, a faded one is still ahead. A streak still counts while only today is missing.
+ */
+function streakCard(overview) {
+  const activity = overview.activity
+  if (!activity) return ''
+  const weekday = new Intl.DateTimeFormat(language, { weekday: 'narrow', timeZone: 'UTC' })
+  const today = todayUtc()
+  const days = activity.week.map((day) => {
+    const state = day.future ? ' future' : day.tokens > 0 ? ' on' : ''
+    const title = shortDay(day.day) + (day.tokens > 0 ? ' · ' + t.tokensUnit(tokens(day.tokens)) : '')
+    return '<span class="streak-day' + state + (day.day === today ? ' today' : '') + '" title="' + esc(title) + '"><i></i>' + esc(weekday.format(new Date(day.day + 'T00:00:00Z'))) + '</span>'
+  }).join('')
+  const active = activity.week.filter((day) => day.tokens > 0).length
+  return '<section class="streak-card"><div class="streak-head"><span class="streak-count num">' + count(activity.streak) + '</span>' +
+    '<span class="streak-text"><b>' + t.streakDays(activity.streak) + '</b><small>' + t.streakBest(count(activity.longestStreak)) + '</small></span>' +
+    '<small class="streak-week">' + t.streakWeek(active) + '</small></div><div class="streak-days">' + days + '</div></section>'
+}
+
+/** Pace's personal records: the longest streak, the best day and week, big weeks, and this week's cost per million tokens. */
+function recordsCard(overview) {
+  const activity = overview.activity
+  if (!activity) return ''
+  const record = (mark, title, value, detail) => '<div class="record"><span class="record-mark">' + mark + '</span><span class="record-text"><b>' + title + '</b>' +
+    (detail ? '<small>' + detail + '</small>' : '') + '</span><span class="num record-value">' + value + '</span></div>'
+  const rows = [record('<span class="num">' + activity.longestStreak + '</span>', t.recordStreak, count(activity.longestStreak) + t.daysUnit(activity.longestStreak), '')]
+  if (activity.bestDay) rows.push(record(icon('up', 15), t.recordDay, tokens(activity.bestDay.tokens), esc(shortDay(activity.bestDay.day)) + ' · ' + money(activity.bestDay.cost)))
+  if (activity.bestWeek) rows.push(record(icon('up', 15), t.recordWeek, tokens(activity.bestWeek.tokens), esc(shortDay(activity.bestWeek.week)) + ' · ' + money(activity.bestWeek.cost)))
+  if (activity.bigWeeks > 0) rows.push(record('<span class="num">1B</span>', t.recordBigWeeks, count(activity.bigWeeks), ''))
+  if (activity.costPerMillion !== null) {
+    const change = activity.lastCostPerMillion ? Math.round((activity.costPerMillion / activity.lastCostPerMillion - 1) * 100) : null
+    const detail = change === null ? '' : '<span class="' + (change <= 0 ? 'up' : 'down') + '">' + t.recordVsLast((change > 0 ? '+' : '') + change + '%') + '</span>'
+    rows.push(record('$', t.recordEfficiency, money(activity.costPerMillion), detail))
+  }
+  return '<section class="card records-card"><h2>' + t.recordsTitle + '</h2>' + rows.join('') + '</section>'
+}
+
+/**
+ * Pace's race: the runners around you on a track, from the one just behind the last shown to the one just ahead of the
+ * first, each placed by their tokens; you are highlighted, and the line below says how far the one ahead is.
+ */
+function raceTrack(board, me) {
+  const rank = board.mine?.rank
+  const lines = board.nearby ?? board.entries
+  if (!rank) return ''
+  const runners = lines.filter((entry) => Math.abs(entry.rank - rank) <= SUMMARY_AROUND)
+  if (runners.length < 2) return ''
+  const above = runners.find((entry) => entry.rank === rank - 1)
+  const low = Math.min(...runners.map((entry) => entry.tokens))
+  const high = Math.max(...runners.map((entry) => entry.tokens))
+  const place = (entry) => 6 + ((entry.tokens - low) / Math.max(1, high - low)) * 84
+  const dots = runners.map((entry) => '<span class="runner' + (entry.login === me ? ' me' : '') + '" style="left:' + place(entry) + '%" title="#' + entry.rank + ' ' + esc(entry.login) + '">' +
+    avatar(entry.login, entry.login === me ? 26 : 20, pictureOf(entry)) + '</span>').join('')
+  const gap = above ? t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - board.mine.tokens)))) : t.leading
+  return '<div class="race"><div class="race-track"><span class="race-line"></span>' + dots + '</div>' +
+    '<div class="race-gap num">' + gap + '</div></div>'
 }
 
 // ---- Ranking ----
@@ -625,7 +685,8 @@ function rankTable(board, me) {
     const top = board.entries.filter((entry) => entry.rank <= SUMMARY_TOP && entry.rank < near[0].rank)
     const hidden = near[0].rank - (top.length ? top[top.length - 1].rank : 0) - 1
     const gap = hidden > 0 ? '<div class="trow skipped">' + t.rankHidden(count(hidden)) + '</div>' : ''
-    return '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + '</div>'
+    const race = state.prefs.skin === 'pace' ? raceTrack(board, me) : ''
+    return race + '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + '</div>'
   }
   const pages = Math.max(1, Math.ceil(board.participants / PAGE_SIZE))
   const myPage = rank ? Math.floor((rank - 1) / PAGE_SIZE) : 0
