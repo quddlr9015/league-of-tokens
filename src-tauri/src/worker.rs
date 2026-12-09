@@ -1,6 +1,7 @@
 //! The app's worker, as the Orca plugin had it: scans the AI tools' logs, prices them, uploads day totals to the
 //! ranking server once signed in, keeps the menu bar text current and answers the panel's requests.
 use crate::api::{encode, fetch_picture, query, request, ApiError};
+use crate::limits::SERVICES;
 use crate::store::{Secrets, Store};
 use crate::texts::{compact, fill, match_language, texts_for, Texts};
 use chrono::{Datelike, NaiveDate};
@@ -36,6 +37,10 @@ const LANGUAGE_KEY: &str = "language";
 const ADDED_FOLDERS_KEY: &str = "log-folders";
 /// What the menu bar shows (macOS): each service's limit, the time to its reset, today's usage and this week's rank.
 const MENU_BAR_KEY: &str = "menu-bar";
+/// Per service, the limit window and level (80 or 95) last told about.
+const LIMIT_ALERTS_KEY: &str = "limit-alerts";
+/// From this percent used, a limit shows in red when the warning is on.
+const WARN_PERCENT: f64 = 90.0;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const PRICING_MAX_AGE_MS: i64 = DAY_MS;
 const AUTO_SYNC: Duration = Duration::from_secs(10 * 60);
@@ -300,17 +305,61 @@ impl Worker {
     }
 
     /// The menu bar settings, with their defaults: every service's limit and the time to its reset; no usage or rank.
+    /// What the menu bar shows and how, with each setting's default when it was never chosen or holds an unknown value:
+    /// the services' logos in colour or one colour (mono), small, medium or large; each limit as a number, a bar or the
+    /// logo alone; used or left; the services in an order, shown from a minimum used percent; red past WARN_PERCENT.
     fn menu_bar(&self) -> Value {
         let saved = self.storage.get(MENU_BAR_KEY);
         let on = |name: &str, default: bool| saved[name].as_bool().unwrap_or(default);
+        let choice = |name: &str, choices: &[&'static str]| -> &'static str {
+            let saved = saved[name].as_str().unwrap_or_default();
+            choices.iter().copied().find(|choice| *choice == saved).unwrap_or(choices[0])
+        };
+        let order: Vec<&str> = saved["order"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let order = if order.len() == SERVICES.len() && SERVICES.iter().all(|service| order.contains(service)) { order } else { SERVICES.to_vec() };
+        let minimum = [0, 50, 80].into_iter().find(|minimum| saved["minimum"].as_i64() == Some(*minimum)).unwrap_or(0);
         json!({
             "claude": on("claude", true),
             "codex": on("codex", true),
             "antigravity": on("antigravity", true),
             "resets": on("resets", true),
-            "today": saved["today"].as_str().filter(|shown| ["off", "cost", "tokens"].contains(shown)).unwrap_or("off"),
+            "today": choice("today", &["off", "cost", "tokens"]),
             "rank": on("rank", false),
+            "logoStyle": choice("logoStyle", &["color", "mono"]),
+            "logoSize": choice("logoSize", &["medium", "small", "large"]),
+            "display": choice("display", &["number", "bar", "icon"]),
+            "value": choice("value", &["used", "left"]),
+            "order": order,
+            "minimum": minimum,
+            "warn": on("warn", true),
+            "limitAlerts": on("limitAlerts", false),
         })
+    }
+
+    /// Tells once when a subscription's fullest limit passes 80% and again at 95% (if limit alerts are on); a reset starts over.
+    fn announce_limits(&self, limits: &[Value]) {
+        if self.menu_bar()["limitAlerts"] != true {
+            return;
+        }
+        let texts = self.lock().texts;
+        let mut told = self.storage.get(LIMIT_ALERTS_KEY);
+        if !told.is_object() {
+            told = json!({});
+        }
+        for limits in limits {
+            let Some(fullest) = crate::limits::fullest(limits) else { continue };
+            let used = fullest["used"].as_f64().unwrap_or(0.0);
+            let Some(level) = [95, 80].into_iter().find(|level| used >= *level as f64) else { continue };
+            let service = limits["service"].as_str().unwrap_or_default();
+            let key = format!("{service}:{}", fullest["resetsAt"]);
+            if told[service]["key"].as_str() == Some(key.as_str()) && told[service]["level"].as_i64() >= Some(level) {
+                continue;
+            }
+            told[service] = json!({ "key": key, "level": level });
+            let left = fullest["resetsAt"].as_i64().map(|at| fill(texts.resets_in, &[("time", time_left(texts, at - now_ms()))])).unwrap_or_default();
+            self.notify(&fill(texts.limit_alert, &[("name", crate::limits::name(service).to_string()), ("percent", format!("{used:.0}"))]), &left);
+        }
+        self.storage.set(LIMIT_ALERTS_KEY, told);
     }
 
     /// Asks the services for their limits unless that was done within max_age_ms, then shows them.
@@ -342,6 +391,8 @@ impl Worker {
             state.limits_at = Some(now_ms());
             state.limits_fetching = false;
         }
+        let limits = self.lock().limits.clone();
+        self.announce_limits(&limits);
         self.publish();
     }
 
@@ -644,21 +695,29 @@ impl Worker {
         let above = &current["rival"]["above"];
         let rank = current["weekRank"].as_i64();
         let mut tooltip = Vec::new();
-        let mut titles = Vec::new();
         let limits = current["limits"].as_array().cloned().unwrap_or_default();
-        for service in crate::limits::SERVICES {
+        let mut items = Vec::new();
+        for service in settings["order"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             let found = limits.iter().find(|limits| limits["service"] == service);
             let Some((limits, fullest)) = found.and_then(|limits| Some((limits, crate::limits::fullest(limits)?))) else {
-                titles.push((service, None));
+                items.push(crate::TrayLimit { service: service.to_string(), title: None, used: 0.0, hot: false, shown: false });
                 continue;
             };
-            let used = format!("{:.0}%", fullest["used"].as_f64().unwrap_or(0.0));
+            let used = fullest["used"].as_f64().unwrap_or(0.0);
+            let percent = format!("{:.0}%", if settings["value"] == "left" { 100.0 - used } else { used });
             let left = fullest["resetsAt"].as_i64().map(|at| time_left(texts, at - now_ms()));
             let name = [Some(crate::limits::name(service)), limits["plan"].as_str()].into_iter().flatten().collect::<Vec<_>>().join(" ");
             let reset = left.as_ref().map(|left| format!(" · {}", fill(texts.resets_in, &[("time", left.clone())]))).unwrap_or_default();
-            tooltip.push(format!("{name} · {} {used}{reset}", window_label(texts, fullest)));
+            tooltip.push(format!("{name} · {} {:.0}%{reset}", window_label(texts, fullest), used));
             let shown_left = left.filter(|_| settings["resets"] == true).map(|left| format!(" {left}")).unwrap_or_default();
-            titles.push((service, (settings[service] == true).then(|| format!("{used}{shown_left}"))));
+            // A bar or a logo alone needs no number; the time to the reset still follows a bar.
+            let title = match settings["display"].as_str() {
+                Some("icon") => None,
+                Some("bar") => Some(shown_left.trim().to_string()).filter(|text| !text.is_empty()),
+                _ => Some(format!("{percent}{shown_left}")),
+            };
+            let shown = settings[service] == true && used >= settings["minimum"].as_f64().unwrap_or(0.0);
+            items.push(crate::TrayLimit { service: service.to_string(), title, used, hot: settings["warn"] == true && used >= WARN_PERCENT, shown });
         }
         let mut parts = Vec::new();
         if limits.is_empty() {
@@ -688,7 +747,12 @@ impl Worker {
             None => tooltip.join("
 "),
         };
-        crate::set_tray_status(&self.app, &text, &titles, &tooltip);
+        let look = crate::TrayLook {
+            color: settings["logoStyle"] != "mono",
+            size: settings["logoSize"].as_str().unwrap_or("medium").to_string(),
+            bar: settings["display"] == "bar",
+        };
+        crate::set_tray_status(&self.app, &text, &items, &look, &tooltip);
     }
 
     fn publish(&self) -> Value {
@@ -1154,7 +1218,9 @@ impl Worker {
                         settings[name] = value.clone();
                     }
                 }
+                // Saved, then read back through menu_bar, which drops an unknown choice for its default.
                 self.storage.set(MENU_BAR_KEY, settings);
+                self.storage.set(MENU_BAR_KEY, self.menu_bar());
                 Ok(self.publish())
             }
             "alerts.set" => {
