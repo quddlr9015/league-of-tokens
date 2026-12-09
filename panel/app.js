@@ -797,7 +797,8 @@ function countriesView(overview) {
 }
 
 function rankingTab(overview) {
-  const scope = segmented('scope', [['people', t.people], ['countries', t.countries], ['leagues', t.leagues]], state.prefs.scope)
+  // The countries' board is left out until there are people in more countries; countries are still sent and kept.
+  const scope = segmented('scope', [['people', t.people], ['leagues', t.leagues]], state.prefs.scope)
   if (state.prefs.scope === 'countries') return '<div class="scope">' + scope + '</div>' + countriesView(overview)
   if (state.prefs.scope === 'leagues') return '<div class="scope">' + scope + '</div>' + leaguesView(overview)
   const { board, prefs } = state
@@ -1774,6 +1775,8 @@ orca.plugin.on('overview.changed', (overview) => {
 
 const saved = await orca.storage.get(PREFS_KEY).catch(() => null)
 if (saved && typeof saved === 'object') Object.assign(state.prefs, saved)
+// Someone who last looked at the countries' board, now left out, opens on the people's.
+if (state.prefs.scope === 'countries') state.prefs.scope = 'people'
 applyTheme()
 applyLanguage()
 render()
