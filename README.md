@@ -21,7 +21,7 @@ A [Tauri](https://tauri.app) app in Rust, showing the panel in the system's web 
 - `src-tauri/` is the app: the tray and the window (`main.rs`), and the worker (`worker.rs`), which scans, uploads day totals to the ranking server, keeps the menu bar text current and answers the panel. Each scan runs in a short-lived copy of the app (`--scan`), so the memory it needs is given back when it ends. Settings are a JSON file in the app's data folder; the session is in the system's key store.
 - `panel/` is the window's page, from the Orca plugin. `npm run build` copies it to `build/panel` with `app/bridge.js`, which gives it the `orca` object it was written against, and `app/theme.css`, Orca's theme variables in light and dark.
 
-Versions up to 1.6.1 were an Electron app. They update to this one: the release carries their update files (`latest*.yml`) pointing at this app's files. Settings and the log ledger carry over; on Windows the session does too and the old installation is removed (`src-tauri/windows/hooks.nsh`), while on macOS and Linux people sign in once more.
+Versions up to 1.6.1 were an Electron app. They update to this one: the release carries their update files (`latest*.yml`) pointing at this app's files. Settings and the log ledger carry over; on Windows the session does too and the old installation is removed (`src-tauri/windows/hooks.nsh`), while on macOS and Linux people sign in once more. On macOS the program keeps the Electron versions' name, `League of Tokens` (`src-tauri/tauri.macos.conf.json`): Squirrel, their updater, renames the app to its program's name.
 
 ## Develop
 

@@ -397,6 +397,19 @@ fn carry_over_login_item(app: &AppHandle) {
     }
 }
 
+/// The Electron versions update the app with Squirrel, which renames the app to its new program's name when that
+/// differs from the app's. 1.7.0's Mac program was named league-of-tokens at first, so an update from an Electron version
+/// left league-of-tokens.app; the app takes its own name back, unless something else already has it.
+#[cfg(target_os = "macos")]
+fn restore_app_name() {
+    let Some(bundle) = std::env::current_exe().ok().and_then(|program| program.ancestors().nth(3).map(std::path::Path::to_path_buf)) else { return };
+    let renamed = bundle.file_name().is_some_and(|name| name == "league-of-tokens.app");
+    let proper = bundle.with_file_name("League of Tokens.app");
+    if renamed && !proper.exists() {
+        let _ = std::fs::rename(&bundle, &proper);
+    }
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(worker::SCAN_ARGUMENT) {
         std::process::exit(worker::scan_and_print());
@@ -425,6 +438,8 @@ fn main() {
             app.manage(worker.clone());
             #[cfg(windows)]
             carry_over_login_item(&handle);
+            #[cfg(target_os = "macos")]
+            restore_app_name();
             create_tray(&handle)?;
             create_popup(&handle)?;
             worker.start();
