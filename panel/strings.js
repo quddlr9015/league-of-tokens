@@ -1,6 +1,9 @@
 // Panel text in the eight languages the panel offers. The person picks one in Settings, or it
 // follows the system language; a language it does not have reads English.
 const en = {
+  tabToday: 'Today',
+  tabActivity: 'Activity',
+  levelNames: ['Rookie', 'Starter', 'Club', 'Regional', 'National', 'Pro', 'Elite', 'All-Star', 'Legend', 'Champion'],
   skin: 'Skin',
   rankSummary: 'Summary',
   rankAll: 'All',
@@ -238,6 +241,9 @@ const en = {
 }
 
 const ko = {
+  tabToday: '오늘',
+  tabActivity: '기록',
+  levelNames: ['루키', '스타터', '클럽', '리저널', '내셔널', '프로', '엘리트', '올스타', '레전드', '챔피언'],
   skin: '스킨',
   rankSummary: '요약',
   rankAll: '전체 순위',
@@ -475,6 +481,9 @@ const ko = {
 }
 
 const ja = {
+  tabToday: '今日',
+  tabActivity: '記録',
+  levelNames: ['ルーキー', 'スターター', 'クラブ', 'リージョナル', 'ナショナル', 'プロ', 'エリート', 'オールスター', 'レジェンド', 'チャンピオン'],
   skin: 'スキン',
   rankSummary: '概要',
   rankAll: '全順位',
