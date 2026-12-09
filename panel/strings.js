@@ -1,6 +1,7 @@
 // Panel text in the eight languages the panel offers. The person picks one in Settings, or it
 // follows the system language; a language it does not have reads English.
 const en = {
+  menuBarExtras: 'Also show',
   loginAvailable: 'Available.',
   editProfile: 'Edit profile',
   limitsTitle: 'Subscription limits',
@@ -233,6 +234,7 @@ const en = {
 }
 
 const ko = {
+  menuBarExtras: '함께 표시',
   loginAvailable: '사용할 수 있는 아이디예요.',
   editProfile: '프로필 수정',
   limitsTitle: '구독 한도',
@@ -465,6 +467,7 @@ const ko = {
 }
 
 const ja = {
+  menuBarExtras: '一緒に表示',
   loginAvailable: '使えるユーザー名です。',
   editProfile: 'プロフィールを編集',
   limitsTitle: 'サブスクリプションの上限',
@@ -697,6 +700,7 @@ const ja = {
 }
 
 const zhHans = {
+  menuBarExtras: '同时显示',
   loginAvailable: '可以使用。',
   editProfile: '编辑资料',
   limitsTitle: '订阅额度',
@@ -929,6 +933,7 @@ const zhHans = {
 }
 
 const zhHant = {
+  menuBarExtras: '同時顯示',
   loginAvailable: '可以使用。',
   editProfile: '編輯個人資料',
   limitsTitle: '訂閱額度',
@@ -1142,6 +1147,7 @@ const zhHant = {
 }
 
 const es = {
+  menuBarExtras: 'Mostrar también',
   loginAvailable: 'Disponible.',
   editProfile: 'Editar perfil',
   limitsTitle: 'Límites de suscripción',
@@ -1374,6 +1380,7 @@ const es = {
 }
 
 const fr = {
+  menuBarExtras: 'Afficher aussi',
   loginAvailable: 'Disponible.',
   editProfile: 'Modifier le profil',
   limitsTitle: 'Limites d\'abonnement',
@@ -1606,6 +1613,7 @@ const fr = {
 }
 
 const de = {
+  menuBarExtras: 'Außerdem zeigen',
   loginAvailable: 'Verfügbar.',
   editProfile: 'Profil bearbeiten',
   limitsTitle: 'Abo-Limits',

@@ -945,24 +945,31 @@ function foldersGroup(overview) {
 }
 
 /**
- * What the macOS menu bar shows: each service's limit (by its logo), the time to the reset, today's usage and this
- * week's rank, with a preview. Windows and Linux trays take no text, so they have no such settings.
+ * What the macOS menu bar shows, at the top of Settings: a preview of the bar, then a switch for each service's limit
+ * (with its logo and how much is used now), then what shows beside them. Windows and Linux trays take no text, so
+ * they have no such settings.
  */
 function menuBarGroup(overview) {
   if (!IS_MAC) return ''
   const settings = overview.menuBar
   const found = (id) => overview.limits.find((service) => service.service === id)
-  const services = SERVICES.map(([id, name]) => {
+  const switchFor = (name, label, checked, disabled = false) =>
+    '<button class="switch" role="switch" aria-checked="' + checked + '" aria-label="' + esc(label) + '" data-action="menubar-toggle" data-value="' + name + '"' + (disabled ? ' disabled' : '') + '></button>'
+  const services = SERVICES.map(([id, name, logoId]) => {
     const service = found(id)
     const top = service && fullest(service)
     const detail = service ? [service.plan, windowLabel(top) + ' ' + Math.round(top.used) + '%'].filter(Boolean).map(esc).join(' · ') : t.limitNone
-    return setting('menubar-toggle', t.menuBarLimit(name), detail, settings[id] && Boolean(service), !service, id)
+    return '<div class="setting with-logo' + (service ? '' : ' disabled') + '">' + logo(logoId, 20) +
+      '<div class="text"><div class="title">' + name + '</div><div class="detail">' + detail + '</div></div>' +
+      switchFor(id, t.menuBarLimit(name), settings[id] && Boolean(service), !service) + '</div>'
   }).join('')
-  const today = '<div class="setting"><div class="text"><div class="title">' + t.menuBarToday + '</div></div>' +
-    segmented('menubar-today', [['off', t.menuBarOff], ['cost', t.menuBarCost], ['tokens', t.menuBarTokens]], settings.today) + '</div>'
+  const line = (title, control) => '<div class="setting"><div class="text"><div class="title">' + title + '</div></div>' + control + '</div>'
+  const extras = line(t.menuBarResets, switchFor('resets', t.menuBarResets, settings.resets)) +
+    line(t.menuBarToday, segmented('menubar-today', [['off', t.menuBarOff], ['cost', t.menuBarCost], ['tokens', t.menuBarTokens]], settings.today)) +
+    line(t.menuBarRank, switchFor('rank', t.menuBarRank, settings.rank))
   // The preview follows the worker's update_status: with no limits at all the bar keeps today's usage and the rank.
   const shown = SERVICES.filter(([id]) => settings[id] && found(id))
-    .map(([id, , logoId]) => '<span class="mb-item">' + logo(logoId, 13) + esc(menuBarText(found(id), settings)) + '</span>')
+    .map(([id, , logoId]) => '<span class="mb-item">' + logo(logoId, 14) + esc(menuBarText(found(id), settings)) + '</span>')
   const parts = []
   const todayText = { cost: '$' + overview.today.cost.toFixed(2), tokens: tokens(overview.today.tokens) }
   if (overview.limits.length === 0) parts.push(tokens(overview.today.tokens), todayText.cost)
@@ -970,21 +977,20 @@ function menuBarGroup(overview) {
   if (overview.weekRank && (overview.limits.length === 0 || settings.rank)) parts.push('#' + overview.weekRank)
   // The services' items sit left of the app's (set_tray_status in main.rs).
   const preview = '<div class="menubar-preview">' + shown.join('') + '<span class="mb-item"><img src="logo.png" alt="">' + esc(parts.join(' · ')) + '</span></div>'
-  return groupTitle(t.groupMenuBar) + '<section class="stack"><div class="muted small">' + t.menuBarDetail + '</div>' + services +
-    setting('menubar-toggle', t.menuBarResets, '', settings.resets, false, 'resets') + today +
-    setting('menubar-toggle', t.menuBarRank, '', settings.rank, false, 'rank') + preview + '</section>'
+  return groupTitle(t.groupMenuBar) + '<section class="stack menubar-group">' + preview + '<div class="muted small">' + t.menuBarDetail + '</div>' +
+    '<div class="mb-section">' + t.limitsTitle + '</div>' + services + '<div class="mb-section">' + t.menuBarExtras + '</div>' + extras + '</section>'
 }
 
 function settingsTab(overview) {
   const account = overview.account
   const appGroup = groupTitle(t.groupApp) + '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + themeSetting() + languageSetting() + '</section>'
-  if (!account) return signInCard(overview) + menuBarGroup(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
-  return groupTitle(t.groupVisibility) + '<section class="stack">' +
+  if (!account) return menuBarGroup(overview) + signInCard(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+  return menuBarGroup(overview) + groupTitle(t.groupVisibility) + '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     setting('toggle-flag', t.showFlag, t.showFlagDetail, account.showFlag && account.shareCountry, !account.shareCountry) + '</section>' +
-    menuBarGroup(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+    foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
 }
 
 // ---- World map ----

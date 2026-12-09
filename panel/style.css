@@ -572,9 +572,15 @@ img.avatar { object-fit: cover; background: var(--card); }
 .limit-bar.hot b { color: var(--loss); }
 
 /* Settings: a preview of the macOS menu bar. */
-.menubar-preview { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+/* Settings: the macOS menu bar's group, led by a preview that looks like the bar. */
+.menubar-preview { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 9px; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); color: var(--fg); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .mb-item { display: inline-flex; align-items: center; gap: 4px; }
 .mb-item img { width: 14px; height: 14px; border-radius: 3px; }
+.menubar-group .setting { align-items: center; }
+.mb-section { margin: 4px 0 -4px; color: var(--muted-fg); font-size: 11.5px; font-weight: 750; }
+.setting.with-logo { align-items: center; gap: 10px; }
+.setting.with-logo .text { flex: 1; }
+.setting.with-logo.disabled .logo { opacity: 0.45; }
 
 /* A login the server says is free, under the field while it is typed. */
 .ok-text { color: var(--tier-emerald); }
