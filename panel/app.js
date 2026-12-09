@@ -1699,6 +1699,8 @@ const ACTIONS = {
   },
   skin: (value) => {
     state.prefs.skin = value
+    // Choosing a skin closes the window it was chosen in.
+    state.skinPicker = false
     applyTheme()
     // The new skins have their own words for seasons and tiers.
     applyLanguage()
