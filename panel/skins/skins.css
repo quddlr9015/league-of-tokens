@@ -158,3 +158,43 @@ html[data-skin="pace"] .streak-count { font-size: 36px; }
   .rank-moment, .rm-old, .rm-new, .rm-text, .rm-faces .avatar { animation-duration: 0.01s; animation-delay: 0s; }
   .rank-moment { animation: rm-out 0.3s ease-in 3.4s both; }
 }
+/* Pace: each row a lane. Dashed lane lines, the place painted as a lane number, and today's tokens with arrows that
+   flow faster for the ones who ran more. */
+html[data-skin="pace"] .thead { text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; }
+.trow.lane + .trow.lane { border-top: 1px dashed var(--border); }
+.trow.lane .pos b { display: inline-grid; place-items: center; min-width: 28px; height: 26px; padding: 0 4px; border: 1.5px solid var(--border); border-radius: 5px;
+  font-family: var(--display); font-size: 14px; font-weight: 700; font-style: italic; color: var(--fg-2); transform: skewX(-6deg); }
+.trow.lane.podium .pos b { border-color: var(--accent); color: var(--accent-text); }
+.trow.lane.self { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.trow.lane.self .pos b { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.trow.lane .val .pace-today { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 2px; font-size: 10.5px; font-weight: 700; color: var(--accent-text); white-space: nowrap; }
+.trow.lane .val .pace-today.rest { color: var(--muted-fg); font-weight: 600; }
+.pace-arrows { display: inline-flex; font-size: 12px; line-height: 1; }
+.pace-arrows i { font-style: normal; margin-left: -2px; opacity: 0.35; animation: pace-step 1.5s linear infinite; }
+.pace-arrows i:nth-child(2) { animation-delay: 0.25s; }
+.pace-arrows i:nth-child(3) { animation-delay: 0.5s; }
+.pace-arrows.speed2 i { animation-duration: 1s; }
+.pace-arrows.speed2 i:nth-child(2) { animation-delay: 0.17s; }
+.pace-arrows.speed2 i:nth-child(3) { animation-delay: 0.33s; }
+.pace-arrows.speed3 i { animation-duration: 0.6s; }
+.pace-arrows.speed3 i:nth-child(2) { animation-delay: 0.1s; }
+.pace-arrows.speed3 i:nth-child(3) { animation-delay: 0.2s; }
+@keyframes pace-step { 0%, 100% { opacity: 0.35; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pace-arrows i { animation: none; opacity: 1; } }
+html[data-skin="pace"] { --online: var(--accent); }
+/* Lanes carry today's tokens under the amount, so its column is wider there. */
+html[data-skin="pace"] .thead, .trow.lane { grid-template-columns: 34px 1fr 108px 56px; gap: 6px; }
+.trow.lane .val.cost { font-size: 14px; }
+/* Pace's five levels, grey to lime. */
+html[data-skin="pace"] { --level-0: #9AA0AA; --level-1: #C7EE85; --level-2: #A3E635; --level-3: #B8F34A; --level-4: #D4FF6E; }
+html[data-skin="pace"]:not(.dark):not([data-theme="dark"]), html[data-skin="pace"][data-theme="light"] { --level-0: #5E6470; --level-1: #4E8A12; --level-2: #3B8C00; --level-3: #2E6E00; --level-4: #1F5200; }
+/* Pace's level, small: five bars rising, filled up to the level in its colour. */
+.level-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.level-bars i { width: 3px; border-radius: 1px; background: var(--track); }
+.level-bars i:nth-child(1) { height: 4px; }
+.level-bars i:nth-child(2) { height: 5.75px; }
+.level-bars i:nth-child(3) { height: 7.5px; }
+.level-bars i:nth-child(4) { height: 9.25px; }
+.level-bars i:nth-child(5) { height: 11px; }
+.level-bars i.on { background: var(--level); }
+html[data-skin="pace"] .tier-row .emblem, html[data-skin="pace"] .profile .emblem.ghost { border-radius: 22%; }

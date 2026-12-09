@@ -210,7 +210,16 @@ const TIERS = [
   { id: 'iron', top: 1 }, { id: 'bronze', top: 0.88 }, { id: 'silver', top: 0.7 }, { id: 'gold', top: 0.5 }, { id: 'platinum', top: 0.35 },
   { id: 'emerald', top: 0.22 }, { id: 'diamond', top: 0.12 }, { id: 'master', top: 0.06 }, { id: 'grandmaster', top: 0.03 }, { id: 'challenger', top: 0.01 }
 ]
-const tierColor = (tier) => 'var(--tier-' + TIERS[tier].id + ')'
+/**
+ * Pace keeps the same ten tiers underneath but shows them two at a time, as five runners from Warm-up to Ultrarunner,
+ * each with its own badge (skins/levels/<n>.png) and colour (--level-<n>). Small, a level is five bars filled up to it.
+ */
+const pace = () => state.prefs.skin === 'pace'
+const paceLevel = (tier) => Math.floor(tier / 2)
+/** The first tier of the level a tier is in, and the first tier of the next level (past the last one: TIERS.length). */
+const levelStart = (tier) => (pace() ? tier - (tier % 2) : tier)
+const nextLevel = (tier) => (pace() ? levelStart(tier) + 2 : tier + 1)
+const tierColor = (tier) => (pace() ? 'var(--level-' + paceLevel(tier) + ')' : 'var(--tier-' + TIERS[tier].id + ')')
 /** The lowest place a tier reaches on a board of 'participants'; first place always reaches every tier. */
 const tierCutoff = (tier, participants) => Math.max(1, Math.floor(TIERS[tier].top * participants))
 const tierOf = (rank, participants) => TIERS.findLastIndex((_, tier) => rank <= tierCutoff(tier, participants))
@@ -228,8 +237,8 @@ function seasonTier(monthTokens, rank, season) {
   if (byTokens < DIAMOND || !rank) return byTokens
   return Math.max(DIAMOND, tierOf(rank, season.participants))
 }
-/** Classic keeps the ranked-game names; the new skins name the same ten tiers in their own words. */
-const tierName = (tier) => (state.prefs.skin === 'classic' ? t.tierNames : t.levelNames)[tier]
+/** Classic keeps the ranked-game names; Pace names its five levels. */
+const tierName = (tier) => (pace() ? t.paceLevels[paceLevel(tier)] : t.tierNames[tier])
 
 /** A tier's emblem; null draws the unranked one. */
 /** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
@@ -238,7 +247,13 @@ const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '
 
 function emblem(tier, size, className = '') {
   const id = tier === null ? 'iron' : TIERS[tier].id
-  return '<img class="emblem' + (tier === null ? ' unranked' : '') + (className ? ' ' + className : '') + '" src="' + skinPicture('tiers', id) + '" width="' + size + '" height="' + size + '" alt="">'
+  if (pace() && size <= 20) {
+    const level = tier === null ? -1 : paceLevel(tier)
+    return '<span class="level-bars' + (className ? ' ' + className : '') + '" style="--level:var(--level-' + Math.max(0, level) + ')" aria-hidden="true">' +
+      [0, 1, 2, 3, 4].map((step) => '<i' + (step <= level ? ' class="on"' : '') + '></i>').join('') + '</span>'
+  }
+  const src = pace() ? 'skins/levels/' + (tier === null ? 0 : paceLevel(tier)) + '.png' : skinPicture('tiers', id)
+  return '<img class="emblem' + (tier === null ? ' unranked' : '') + (className ? ' ' + className : '') + '" src="' + src + '" width="' + size + '" height="' + size + '" alt="">'
 }
 
 /** Someone's tier from this month's worldwide board, or null when that board does not list them. */
@@ -297,37 +312,42 @@ function seasonStanding() {
   const shareText = season.thresholds && tier < DIAMOND ? '' : ' · ' + t.topShare(share)
   const line = '<div class="standing"' + open + '>' + emblem(tier, 16) + '<b style="color:' + tierColor(tier) + '">' + tierName(tier) + '</b>' +
     '<span class="muted">· ' + t.season(monthLong(todayUtc())) + ' <b class="num">' + rankText(mine.rank) + '</b>' + shareText + '</span>' + icon('right', 12) + '</div>'
-  if (tier === TIERS.length - 1) return { line, progress: '' }
-  const bar = (filled, goal, end) => '<div class="progress" style="--tier:' + tierColor(tier + 1) + ';--tier-dim:' + tierColor(tier) + '"><div class="progress-track"><i style="width:' + Math.min(1, filled) * 100 + '%"></i></div>' +
+  const next = nextLevel(tier)
+  if (next >= TIERS.length) return { line, progress: '' }
+  const bar = (filled, goal, end) => '<div class="progress" style="--tier:' + tierColor(next) + ';--tier-dim:' + tierColor(tier) + '"><div class="progress-track"><i style="width:' + Math.min(1, filled) * 100 + '%"></i></div>' +
     '<div class="progress-text"><span>' + goal + '</span><span class="num">' + end + '</span></div></div>'
   // Below Diamond, the next tier is a number of tokens away.
-  if (season.thresholds && tier < DIAMOND) {
-    const from = season.thresholds[tier]
-    const to = season.thresholds[tier + 1]
-    return { line, progress: bar((mine.tokens - from) / (to - from), t.toNextTier('<b>' + tierName(tier + 1) + '</b>', tokens(to - mine.tokens)), t.tokensUnit(tokens(to))) }
+  if (season.thresholds && next <= DIAMOND) {
+    const from = season.thresholds[levelStart(tier)]
+    const to = season.thresholds[next]
+    return { line, progress: bar((mine.tokens - from) / (to - from), t.toNextTier('<b>' + tierName(next) + '</b>', tokens(to - mine.tokens)), t.tokensUnit(tokens(to))) }
   }
-  const here = tierCutoff(tier, season.participants)
-  const target = tierCutoff(tier + 1, season.participants)
+  const here = tierCutoff(levelStart(tier), season.participants)
+  const target = tierCutoff(next, season.participants)
   const filled = here === target ? 1 : (here - mine.rank + 1) / (here - target + 1)
   const holder = season.entries.find((entry) => entry.rank === target)
-  const goal = holder ? t.toNextTier('<b>' + tierName(tier + 1) + '</b>', tokens(Math.max(0, holder.tokens - mine.tokens))) : t.toNextTierRank('<b>' + tierName(tier + 1) + '</b>', count(target))
+  const goal = holder ? t.toNextTier('<b>' + tierName(next) + '</b>', tokens(Math.max(0, holder.tokens - mine.tokens))) : t.toNextTierRank('<b>' + tierName(next) + '</b>', count(target))
   return { line, progress: bar(filled, goal, rankText(target)) }
 }
 
-/** The season's tiers from the top: what each one takes, with the user's own tier marked. */
+/** The season's tiers (Pace: its levels) from the top: what each one takes, with the user's own marked. */
 function tierTable() {
   const season = state.season
   const mine = season?.mine
   const own = mine ? seasonTier(mine.tokens, mine.rank, season) : null
   const rule = (tier) => {
     if (!season?.thresholds) return t.topShare(Math.round(TIERS[tier].top * 100))
-    if (tier > DIAMOND) return t.tierTopRule(Math.round(TIERS[tier].top * 100))
+    // Classic names Diamond as the floor of the top tiers; Pace's levels have no Diamond to name.
+    if (tier > DIAMOND) return (pace() ? t.topShare : t.tierTopRule)(Math.round(TIERS[tier].top * 100))
     return tier === 0 ? t.tierIronRule : t.tierAtLeast(tokens(season.thresholds[tier]))
   }
-  const rows = TIERS.map((_, tier) => tier).reverse().map((tier) =>
-    '<div class="tier-row' + (tier === own ? ' own' : '') + '" style="--tier:' + tierColor(tier) + '">' + emblem(tier, 30) +
+  // A level's rule is its first tier's.
+  const rows = TIERS.map((_, tier) => tier).filter((tier) => levelStart(tier) === tier).reverse().map((tier) => {
+    const here = own !== null && levelStart(own) === tier
+    return '<div class="tier-row' + (here ? ' own' : '') + '" style="--tier:' + tierColor(tier) + '">' + emblem(tier, 30) +
     '<span class="name" style="color:' + tierColor(tier) + '">' + tierName(tier) + '</span><span class="rule num">' + rule(tier) + '</span>' +
-    (tier === own ? '<span class="here">' + t.you + '</span>' : '') + '</div>').join('')
+    (here ? '<span class="here">' + t.you + '</span>' : '') + '</div>'
+  }).join('')
   return '<div class="picker-backdrop"><div class="picker tier-table" role="dialog" aria-modal="true" aria-label="' + esc(t.tierTableTitle(monthLong(todayUtc()))) + '">' +
     '<div class="picker-head">' + t.tierTableTitle(monthLong(todayUtc())) +
     '<button class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
@@ -603,12 +623,29 @@ function change(entry) {
   return ''
 }
 
-/** One row of a ranking: place, person with tier and movement, the ranked amount and the estimated cost. */
-function rankRow(entry, me, amount) {
+/**
+ * One row of a ranking: place, person with tier and movement, the ranked amount and the estimated cost.
+ * In Pace each row is a lane: the place painted as a lane number and today's tokens under the amount, with arrows
+ * that light up in turn, faster the more they ran today.
+ * Someone with the app open now has a dot on their picture.
+ */
+function rankRow(entry, me, amount, lane = null) {
+  const face = '<span class="face' + (entry.online ? ' online" title="' + t.onlineNow : '') + '">' + avatar(entry.login, 28, pictureOf(entry)) + '</span>'
   const movement = 'previousRank' in entry ? change(entry) : ''
+  if (lane) {
+    const today = lane.today(entry.login)
+    let pace = ''
+    if (today > 0) pace = '<small class="pace-today"><span class="pace-arrows speed' + Math.min(3, 1 + Math.floor((today / lane.fastest) * 3)) + '"><i>›</i><i>›</i><i>›</i></span>' + t.todayPlus(tokens(today)) + '</small>'
+    else if (today === 0) pace = '<small class="pace-today rest">' + t.resting + '</small>'
+    return '<div class="trow lane' + (entry.login === me ? ' self' : '') + (entry.rank <= 3 ? ' podium' : '') + '"' + playerAction(entry) + '><span class="pos num"><b>' + (entry.rank ?? '–') + '</b></span>' +
+      '<span class="who">' + face + '<span class="who-text"><strong>' + esc(entry.login) +
+      (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
+      '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
+      '<span class="val num">' + amount + pace + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
+  }
   const place = entry.rank && entry.rank <= 3 ? trophy(entry.rank) : (entry.rank ?? '–')
   return '<div class="trow' + (entry.login === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
-    '<span class="who">' + avatar(entry.login, 28, pictureOf(entry)) + '<span class="who-text"><strong>' + esc(entry.login) +
+    '<span class="who">' + face + '<span class="who-text"><strong>' + esc(entry.login) +
     (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
     '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
     '<span class="val num">' + amount + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
@@ -663,7 +700,9 @@ function rankTable(board, me) {
   const rank = mine?.rank ?? null
   const summary = state.boardPage === null
   const head = '<div class="thead"><span>#</span><span>' + t.colPlayer + '</span><span>' + t.tokens + '</span><span>' + t.cost + '</span></div>'
-  const row = (entry) => rankRow(entry, me, tokens(entry.tokens))
+  // Pace's lanes need everyone's tokens today.
+  const lanes = state.prefs.skin === 'pace' ? laneFacts(board, me) : null
+  const row = (entry) => rankRow(entry, me, tokens(entry.tokens), lanes)
   // The rows near you come with the board (nearby) when you are past its top; on a short board they are in it.
   const nearby = board.nearby ?? board.entries
   const ownRow = (entry) => {
@@ -686,8 +725,7 @@ function rankTable(board, me) {
     const seeAll = '<b>' + t.rankSeeAll + ' ' + icon('right', 12) + '</b>'
     const gap = hidden > 0 ? '<button class="trow see-all" data-action="board-page" data-value="0"><span>' + t.rankHidden(count(hidden)) + '</span>' + seeAll + '</button>' : ''
     const below = hidden > 0 ? '' : '<button class="trow see-all" data-action="board-page" data-value="0">' + seeAll + '</button>'
-    const race = state.prefs.skin === 'pace' ? raceTrack(board, me) : ''
-    return race + '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + below + '</div>'
+    return '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + below + '</div>'
   }
   const pages = Math.max(1, Math.ceil(board.participants / PAGE_SIZE))
   const myPage = rank ? Math.floor((rank - 1) / PAGE_SIZE) : 0
@@ -704,6 +742,40 @@ function rankTable(board, me) {
   }
   // The line above the board says how far the next one up is, so your row here does not.
   return back + '<div class="rank-table paged">' + head + shown.map(row).join('') + '</div>' + pager(page, pages, rank ? myPage : null)
+}
+
+/**
+ * What Pace's lanes need besides the board: everyone's tokens today, from today's board (the board itself when it is
+ * today's), and the most anyone ran today. A past period has no today, so its lanes show none.
+ */
+function laneFacts(board, me) {
+  const { period, family, scope } = state.prefs
+  const league = scope === 'leagues' ? currentLeague()?.id : null
+  let today = null
+  if (board.periodTo >= todayUtc() && period === 'day') today = board
+  else if (board.periodTo >= todayUtc()) {
+    // Asked for again after each upload, so today's figures keep up with the board's.
+    const key = [family, league, todayUtc(), state.overview.uploadedAt].join(':')
+    if (state.todayBoard?.key !== key) void loadTodayBoard(key, family, league)
+    today = state.todayBoard?.value ?? null
+  }
+  const lines = today ? [...today.entries, ...(today.nearby ?? [])] : []
+  const tokensToday = (login) => {
+    if (!today) return null
+    return login === me ? today.mine?.tokens ?? 0 : lines.find((entry) => entry.login === login)?.tokens ?? 0
+  }
+  return { today: tokensToday, fastest: Math.max(1, ...lines.map((entry) => entry.tokens)) }
+}
+
+async function loadTodayBoard(key, family, league) {
+  if (loading.has('today:' + key)) return
+  loading.add('today:' + key)
+  const query = { period: 'day', family, metric: 'tokens' }
+  if (league) query.league = league
+  const value = await orca.plugin.request('board.get', query).catch(() => null)
+  state.todayBoard = { key, value }
+  loading.delete('today:' + key)
+  render()
 }
 
 /** Page buttons: the first and last page, the ones around the shown page, and gaps between. */
@@ -919,7 +991,12 @@ function languageSetting() {
 }
 
 function themeSetting() {
-  return '<div class="setting"><div class="text"><div class="title">' + t.skin + '</div></div>' + segmented('skin', SKINS, state.prefs.skin) + '</div>' +
+  // Each skin as a card with a picture of its ranking in the theme shown, so the look is chosen by sight.
+  const cards = SKINS.map(([id, name]) =>
+    '<button type="button" class="skin-card" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
+    '<img class="for-dark" src="skins/previews/' + id + '-dark.png" alt=""><img class="for-light" src="skins/previews/' + id + '-light.png" alt="">' +
+    '<span class="skin-name">' + name + '</span><small>' + t.skinNotes[id] + '</small></button>').join('')
+  return '<div class="setting skin-setting"><div class="text"><div class="title">' + t.skin + '</div></div><div class="skin-cards">' + cards + '</div></div>' +
     '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
     segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>'
 }

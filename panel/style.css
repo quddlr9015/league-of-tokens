@@ -289,6 +289,9 @@ footer .status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsi
 .thead span:nth-child(4) { text-align: right; }
 .trow { min-height: 50px; }
 .trow + .trow { border-top: 1px solid var(--edge); }
+/* Someone with the app open now: a still dot on the picture. */
+.face { position: relative; display: inline-flex; flex: none; }
+.face.online::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--online, #2FBF71); box-shadow: 0 0 0 2px var(--surface); }
 .trow.self { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .trow.skipped { min-height: 26px; display: block; text-align: center; color: var(--muted-fg); letter-spacing: 2px; }
 /* The rows left out of the summary, as the way into the full ranking. */
@@ -632,3 +635,13 @@ footer .button.small { height: 24px; padding: 0 10px; font-size: 12px; flex: non
 .rank-table.paged .trow .val.cost { font-size: 14px; }
 .rank-table.paged .trow .pos { font-size: 14px; }
 .me-bar + section.board .rank-table { margin-top: 8px; }
+/* The skin cards in Settings: a picture of each skin in the shown theme, its name and what it is. */
+.skin-setting { flex-direction: column; align-items: stretch; gap: 8px; }
+.skin-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.skin-card { display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 9px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.skin-card img { width: 100%; aspect-ratio: 400 / 440; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--edge); }
+.skin-card .skin-name { padding: 0 3px; font-weight: 800; font-size: 13px; }
+.skin-card small { padding: 0 3px; font-size: 11px; color: var(--muted-fg); line-height: 1.35; }
+.skin-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+html:not(.dark):not([data-theme="dark"]) .skin-card .for-dark, html[data-theme="light"] .skin-card .for-dark { display: none; }
+html.dark:not([data-theme="light"]) .skin-card .for-light, html[data-theme="dark"] .skin-card .for-light { display: none; }

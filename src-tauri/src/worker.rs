@@ -115,6 +115,7 @@ fn board_entry(entry: &Value) -> Value {
         "country": entry["country"],
         "avatarUrl": entry["avatar_url"],
         "github": entry["github"],
+        "online": entry["online"],
         "tokens": entry["tokens"],
         "cost": entry["cost_usd"],
         "commits": entry["commits"],
