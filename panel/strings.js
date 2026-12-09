@@ -1,6 +1,7 @@
 // Panel text in the eight languages the panel offers. The person picks one in Settings, or it
 // follows the system language; a language it does not have reads English.
 const en = {
+  loginAvailable: 'Available.',
   editProfile: 'Edit profile',
   limitsTitle: 'Subscription limits',
   limitWeek: 'weekly',
@@ -215,10 +216,10 @@ const en = {
   codeOn: (name) => 'Enter this code on ' + name,
   openSite: (name) => 'Open ' + name,
   loginTitle: 'Username',
-  loginHint: 'Shown on the leaderboard. 2–39 letters in any language, digits, spaces, hyphens or underscores.',
+  loginHint: 'Shown on the leaderboard. Up to 39 characters of any kind, emoji included.',
   save: 'Save',
   loginTaken: 'Someone already uses that username.',
-  loginInvalid: 'Use 2–39 letters, digits, single spaces, hyphens or underscores, starting and ending with a letter or digit. Emoji are not allowed.',
+  loginInvalid: 'Use 1 to 39 characters, without hidden ones such as zero-width spaces.',
   loginPromptTitle: 'Choose your username',
   loginPromptBody: (login) => 'For now the leaderboard shows you as ' + login + '.',
   chooseLogin: 'Choose username',
@@ -232,6 +233,7 @@ const en = {
 }
 
 const ko = {
+  loginAvailable: '사용할 수 있는 아이디예요.',
   editProfile: '프로필 수정',
   limitsTitle: '구독 한도',
   limitWeek: '주간',
@@ -446,10 +448,10 @@ const ko = {
   codeOn: (name) => name + '에 이 코드를 입력하세요',
   openSite: (name) => name + ' 열기',
   loginTitle: '아이디',
-  loginHint: '리더보드에 보이는 이름입니다. 한글 등 모든 언어의 글자, 숫자, 띄어쓰기, 하이픈(-), 밑줄(_)로 2~39자.',
+  loginHint: '리더보드에 보이는 이름입니다. 이모지를 포함해 어떤 글자든 39자까지 쓸 수 있어요.',
   save: '저장',
   loginTaken: '이미 다른 사람이 쓰는 아이디입니다.',
-  loginInvalid: '글자, 숫자, 띄어쓰기, 하이픈(-), 밑줄(_)로 2~39자를 쓰고, 처음과 끝은 글자나 숫자여야 합니다. 띄어쓰기는 한 칸씩만, 이모지는 쓸 수 없습니다.',
+  loginInvalid: '1~39자로 써 주세요. 폭이 없는 공백 같은 보이지 않는 문자는 쓸 수 없어요.',
   loginPromptTitle: '아이디를 정해 주세요',
   loginPromptBody: (login) => '지금은 리더보드에 ' + login + '(으)로 보입니다.',
   chooseLogin: '아이디 정하기',
@@ -463,6 +465,7 @@ const ko = {
 }
 
 const ja = {
+  loginAvailable: '使えるユーザー名です。',
   editProfile: 'プロフィールを編集',
   limitsTitle: 'サブスクリプションの上限',
   limitWeek: '週間',
@@ -677,10 +680,10 @@ const ja = {
   codeOn: (name) => name + ' にこのコードを入力してください',
   openSite: (name) => name + ' を開く',
   loginTitle: 'ユーザー名',
-  loginHint: 'ランキングに表示されます。日本語を含むあらゆる言語の文字、数字、スペース、ハイフン、アンダースコアで2〜39文字。',
+  loginHint: 'ランキングに表示されます。絵文字を含め、どんな文字でも39文字まで使えます。',
   save: '保存',
   loginTaken: 'そのユーザー名はすでに使われています。',
-  loginInvalid: '文字、数字、スペース、ハイフン、アンダースコアで2〜39文字、最初と最後は文字か数字にしてください。連続したスペースと絵文字は使えません。',
+  loginInvalid: '1〜39文字にしてください。ゼロ幅スペースなどの見えない文字は使えません。',
   loginPromptTitle: 'ユーザー名を決めてください',
   loginPromptBody: (login) => '今はランキングに ' + login + ' と表示されています。',
   chooseLogin: 'ユーザー名を決める',
@@ -694,6 +697,7 @@ const ja = {
 }
 
 const zhHans = {
+  loginAvailable: '可以使用。',
   editProfile: '编辑资料',
   limitsTitle: '订阅额度',
   limitWeek: '每周',
@@ -908,10 +912,10 @@ const zhHans = {
   codeOn: (name) => '在 ' + name + ' 输入这个代码',
   openSite: (name) => '打开 ' + name,
   loginTitle: '用户名',
-  loginHint: '显示在排行榜上。2–39 个任意语言的文字、数字、空格、连字符或下划线。',
+  loginHint: '显示在排行榜上。可以使用包括表情符号在内的任何字符，最多 39 个。',
   save: '保存',
   loginTaken: '这个用户名已被使用。',
-  loginInvalid: '请使用 2–39 个文字、数字、空格、连字符或下划线，并以文字或数字开头和结尾。不能使用连续空格和表情符号。',
+  loginInvalid: '请使用 1 到 39 个字符，不能包含零宽空格等不可见字符。',
   loginPromptTitle: '请设置用户名',
   loginPromptBody: (login) => '目前排行榜上显示为 ' + login + '。',
   chooseLogin: '设置用户名',
@@ -925,6 +929,7 @@ const zhHans = {
 }
 
 const zhHant = {
+  loginAvailable: '可以使用。',
   editProfile: '編輯個人資料',
   limitsTitle: '訂閱額度',
   limitWeek: '每週',
@@ -1120,10 +1125,10 @@ const zhHant = {
   codeOn: (name) => '在 ' + name + ' 輸入這個代碼',
   openSite: (name) => '開啟 ' + name,
   loginTitle: '使用者名稱',
-  loginHint: '顯示在排行榜上。2–39 個任何語言的文字、數字、空格、連字號或底線。',
+  loginHint: '顯示在排行榜上。可以使用包含表情符號在內的任何字元，最多 39 個。',
   save: '儲存',
   loginTaken: '這個使用者名稱已被使用。',
-  loginInvalid: '請使用 2–39 個文字、數字、空格、連字號或底線，並以文字或數字開頭和結尾。不能使用連續空格和表情符號。',
+  loginInvalid: '請使用 1 到 39 個字元，不能包含零寬空格等看不見的字元。',
   loginPromptTitle: '請設定使用者名稱',
   loginPromptBody: (login) => '目前排行榜上顯示為 ' + login + '。',
   chooseLogin: '設定使用者名稱',
@@ -1137,6 +1142,7 @@ const zhHant = {
 }
 
 const es = {
+  loginAvailable: 'Disponible.',
   editProfile: 'Editar perfil',
   limitsTitle: 'Límites de suscripción',
   limitWeek: 'semanal',
@@ -1351,10 +1357,10 @@ const es = {
   codeOn: (name) => 'Escribe este código en ' + name,
   openSite: (name) => 'Abrir ' + name,
   loginTitle: 'Nombre de usuario',
-  loginHint: 'Se ve en la clasificación. De 2 a 39 letras de cualquier idioma, números, espacios, guiones o guiones bajos.',
+  loginHint: 'Se muestra en la clasificación. Hasta 39 caracteres de cualquier tipo, emoji incluidos.',
   save: 'Guardar',
   loginTaken: 'Ese nombre de usuario ya está en uso.',
-  loginInvalid: 'Usa de 2 a 39 letras, números, espacios simples, guiones o guiones bajos, empezando y terminando con letra o número. Sin emojis.',
+  loginInvalid: 'Usa de 1 a 39 caracteres, sin caracteres ocultos como espacios de ancho cero.',
   loginPromptTitle: 'Elige tu nombre de usuario',
   loginPromptBody: (login) => 'Por ahora apareces como ' + login + ' en la clasificación.',
   chooseLogin: 'Elegir nombre',
@@ -1368,6 +1374,7 @@ const es = {
 }
 
 const fr = {
+  loginAvailable: 'Disponible.',
   editProfile: 'Modifier le profil',
   limitsTitle: 'Limites d\'abonnement',
   limitWeek: 'hebdo',
@@ -1582,10 +1589,10 @@ const fr = {
   codeOn: (name) => 'Saisissez ce code sur ' + name,
   openSite: (name) => 'Ouvrir ' + name,
   loginTitle: 'Identifiant',
-  loginHint: 'Affiché dans le classement. De 2 à 39 lettres de toute langue, chiffres, espaces, tirets ou tirets bas.',
+  loginHint: 'Affiché dans le classement. Jusqu’à 39 caractères de tout type, emoji compris.',
   save: 'Enregistrer',
   loginTaken: 'Cet identifiant est déjà pris.',
-  loginInvalid: 'Utilisez 2 à 39 lettres, chiffres, espaces simples, tirets ou tirets bas, en commençant et finissant par une lettre ou un chiffre. Pas d’emoji.',
+  loginInvalid: 'Utilise 1 à 39 caractères, sans caractères invisibles comme les espaces de largeur nulle.',
   loginPromptTitle: 'Choisissez votre identifiant',
   loginPromptBody: (login) => 'Pour l’instant, le classement vous affiche comme ' + login + '.',
   chooseLogin: 'Choisir un identifiant',
@@ -1599,6 +1606,7 @@ const fr = {
 }
 
 const de = {
+  loginAvailable: 'Verfügbar.',
   editProfile: 'Profil bearbeiten',
   limitsTitle: 'Abo-Limits',
   limitWeek: 'wöchentlich',
@@ -1813,10 +1821,10 @@ const de = {
   codeOn: (name) => 'Gib diesen Code auf ' + name + ' ein',
   openSite: (name) => name + ' öffnen',
   loginTitle: 'Benutzername',
-  loginHint: 'Steht in der Rangliste. 2 bis 39 Buchstaben jeder Sprache, Ziffern, Leerzeichen, Binde- oder Unterstriche.',
+  loginHint: 'Erscheint in der Rangliste. Bis zu 39 beliebige Zeichen, auch Emoji.',
   save: 'Speichern',
   loginTaken: 'Dieser Benutzername ist schon vergeben.',
-  loginInvalid: 'Nutze 2 bis 39 Buchstaben, Ziffern, einzelne Leerzeichen, Binde- oder Unterstriche, am Anfang und Ende ein Buchstabe oder eine Ziffer. Keine Emojis.',
+  loginInvalid: 'Verwende 1 bis 39 Zeichen, ohne unsichtbare wie Leerzeichen ohne Breite.',
   loginPromptTitle: 'Wähle deinen Benutzernamen',
   loginPromptBody: (login) => 'Bis dahin zeigt dich die Rangliste als ' + login + '.',
   chooseLogin: 'Benutzernamen wählen',

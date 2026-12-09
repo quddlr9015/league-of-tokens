@@ -28,6 +28,9 @@ const MIN_WIDTH: f64 = 360.0;
 const MAX_WIDTH: f64 = 720.0;
 const MIN_HEIGHT: f64 = 480.0;
 const WINDOW_SIZE_KEY: &str = "window-size";
+/// Set once the app turned open at login on by itself (from 1.7.3, for new and existing installs alike), so turning it
+/// off in the tray menu lasts.
+const LOGIN_ITEM_SET_KEY: &str = "open-at-login-set";
 const UPDATE_CHECK: Duration = Duration::from_secs(6 * 60 * 60);
 /// Opening the window checks for an update too, at most this often.
 const OPEN_CHECK: Duration = Duration::from_secs(15 * 60);
@@ -546,6 +549,10 @@ fn main() {
             app.manage(worker.clone());
             #[cfg(windows)]
             carry_over_login_item(&handle);
+            // The app opens at login unless the person turns that off in the tray menu.
+            if worker.storage.get(LOGIN_ITEM_SET_KEY).is_null() && !cfg!(debug_assertions) && login_item(&handle).is_some_and(|item| item.enable().is_ok()) {
+                worker.storage.set(LOGIN_ITEM_SET_KEY, true.into());
+            }
             create_tray(&handle)?;
             create_popup(&handle)?;
             worker.start();

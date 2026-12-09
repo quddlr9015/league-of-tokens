@@ -1044,6 +1044,8 @@ impl Worker {
                 self.lock().pending_merge = None;
                 Ok(self.publish())
             }
+            // Whether a login is free and allowed, asked while it is typed: { available, reason }.
+            "login.check" => Ok(request("GET", &format!("/v1/me/login-check?login={}", encode(&text("login"))), Some(&self.signed_in()?), None)?),
             "login.set" => {
                 let token = self.signed_in()?;
                 match request("PATCH", "/v1/me", Some(&token), Some(json!({ "login": input["login"] }))) {

@@ -120,7 +120,6 @@ const providerIcon = (provider, size = 15) => (provider === 'google'
   : icon('github', size))
 /** Same rule as the server: 3 to 39 letters, digits and hyphens, a letter or digit at each end. */
 /** The server's rule: 2 to 39 letters of any language, digits and hyphens, starting and ending with a letter or digit. */
-const LOGIN_PATTERN = /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}_-]| (?! )){0,37}[\p{L}\p{M}\p{N}]$/u
 
 /** Text from the worker or the server goes into the page only through this. */
 const esc = (value) =>
@@ -813,7 +812,7 @@ function loginForm(account) {
   const draft = state.loginDraft ?? account.login
   return '<form class="login-form' + (account.loginSource === 'generated' ? ' needed' : '') + '" data-form="login">' +
     '<label class="title" for="login-input">' + t.loginTitle + '</label>' +
-    '<div class="line"><input id="login-input" class="input" name="login" value="' + esc(draft) + '" maxlength="39" autocomplete="off" spellcheck="false" data-input="login">' +
+    '<div class="line"><input id="login-input" class="input" name="login" value="' + esc(draft) + '" autocomplete="off" spellcheck="false" data-input="login">' +
     '<button class="button primary" type="submit"' + (draft === account.login ? ' disabled' : '') + '>' + t.save + '</button></div>' +
     '<div class="small ' + (state.loginError ? 'error-text' : 'muted') + '" data-login-hint>' + esc(state.loginError ?? t.loginHint) + '</div></form>'
 }
@@ -1180,8 +1179,24 @@ async function uploadTemplate(name) {
   await uploadAvatar(image)
 }
 
+/** The login last typed, checked with the server after a pause; an answer for an older one is dropped. */
+let typedLogin = null
+
+/** Says under the field whether the typed login is free and allowed, once typing pauses. */
+async function checkTypedLogin(form, login) {
+  typedLogin = login
+  await new Promise((done) => setTimeout(done, 400))
+  if (typedLogin !== login) return
+  const answer = await orca.plugin.request('login.check', { login }).catch(() => null)
+  if (typedLogin !== login || !answer || !form.isConnected) return
+  const hint = form.querySelector('[data-login-hint]')
+  hint.className = 'small ' + (answer.available ? 'ok-text' : 'error-text')
+  hint.textContent = answer.available ? t.loginAvailable : answer.reason === 'login_taken' ? t.loginTaken : t.loginInvalid
+}
+
+/** The server decides which logins are allowed (any visible characters, 1 to 39) and that each is free. */
 async function saveLogin(login) {
-  if (!LOGIN_PATTERN.test(login)) {
+  if (!login) {
     state.loginError = t.loginInvalid
     render()
     return
@@ -1519,6 +1534,9 @@ document.addEventListener('input', (event) => {
   const hint = form.querySelector('[data-login-hint]')
   hint.className = 'small muted'
   hint.textContent = t.loginHint
+  const login = event.target.value.trim().normalize('NFC')
+  if (login && login !== state.overview.account.login) void checkTypedLogin(form, login)
+  else typedLogin = null
 })
 
 document.addEventListener('submit', (event) => {
