@@ -49,13 +49,16 @@ const state = {
   inviteCopied: false,
   /** A day inside the shown period; null shows the current one. */
   boardDate: null,
+  /** The full ranking's page shown (null: yours), and the board's later hundreds by their offset, as they are asked for. */
+  boardPage: null,
+  boardPages: {},
   /** This month's worldwide board, which sets everyone's tier; undefined until asked for, null when it failed. */
   season: undefined,
   seasonError: null,
   /** The user's last three saved seasons, newest first ({ season: "YYYY-MM", rank, participants }), null until asked for. */
   pastMonths: null,
   prefs: {
-    tab: 'usage', scope: 'people', period: 'month', family: 'all', country: 'all', league: null, mapLayer: 'usage',
+    tab: 'usage', scope: 'people', rankView: 'summary', period: 'month', family: 'all', country: 'all', league: null, mapLayer: 'usage',
     countryMeasure: 'total', language: 'system',
     /** 'system' follows Orca's or the system's appearance; 'light' and 'dark' keep that one. */
     theme: 'system'
@@ -167,18 +170,20 @@ function avatar(login, size, url = null) {
 }
 
 /** A button showing the current choice and, while open, its menu; a pick goes to pickOption under `name`. Options are [value, label] pairs. */
-function dropdown(name, label, options, selected) {
+function dropdown(name, label, options, selected, markOnly = false) {
   const open = state.openDropdown === name
   const current = options.find(([value]) => value === selected) ?? options[0]
-  // An option's third item, when there is one, is a mark drawn before its text (an AI maker's logo).
+  // An option's third item, when there is one, is a mark drawn before its text (an AI maker's logo, a flag).
   const marked = ([, text, mark = '']) => mark + esc(text)
+  // markOnly: closed, the button shows the choice's mark alone (its name is in the menu and the tooltip), to save room.
+  const shown = markOnly && current[2] ? current[2] : marked(current)
   const menu = open
     ? '<div class="dropdown-menu" role="listbox" aria-label="' + esc(label) + '">' + options.map((option) =>
       '<button type="button" role="option" aria-selected="' + (option[0] === selected) + '" data-action="dropdown-pick" data-value="' + esc(name + ':' + option[0]) + '">' +
       '<span class="dropdown-check">' + (option[0] === selected ? icon('check', 13) : '') + '</span>' + marked(option) + '</button>').join('') + '</div>'
     : ''
-  return '<div class="dropdown"><button type="button" class="select" data-action="dropdown" data-value="' + name + '" aria-haspopup="listbox" aria-expanded="' + open + '" aria-label="' + esc(label) + '">' +
-    '<span class="dropdown-text">' + marked(current) + '</span>' + icon('down', 14) + '</button>' + menu + '</div>'
+  return '<div class="dropdown' + (markOnly ? ' mark-only' : '') + '"><button type="button" class="select" data-action="dropdown" data-value="' + name + '" aria-haspopup="listbox" aria-expanded="' + open + '" aria-label="' + esc(label) + '" title="' + esc(current[1]) + '">' +
+    '<span class="dropdown-text">' + shown + '</span>' + icon('down', 14) + '</button>' + menu + '</div>'
 }
 
 /** Options are [value, label] pairs; a third item set to true disables that option alone. */
@@ -494,33 +499,20 @@ function periodLabel(board) {
   return shortDay(board.periodFrom) + ' – ' + shortDay(board.periodTo)
 }
 
+/**
+ * Your place on the board shown, in one line above it: the place, how many are ranked, and how far the next one up
+ * is (or that you lead). Your name and usage are on your row, which the line takes you to.
+ */
 function meCard(overview, board) {
   const mine = board.mine
-  const login = overview.account.login
-  let detail = t.noUsageThisPeriod
-  let gap = ''
-  // Usage can be unranked, as on a country's board for someone not showing their flag.
-  if (mine && mine.tokens > 0) detail = t.tokensUnit(tokens(mine.tokens)) + ', ' + money(mine.cost)
-  if (mine && mine.rank) {
-    // The people just above and below on the board shown, as far as its top 100 reach.
-    const difference = (value) => t.tokensUnit(tokens(value))
-    const amount = (entry) => entry.tokens
-    const above = board.entries.find((entry) => entry.rank === mine.rank - 1)
-    const below = board.entries.find((entry) => entry.rank === mine.rank + 1)
-    const lines = []
-    if (mine.rank === 1) lines.push('<span style="color:var(--accent)">' + t.leading + '</span>')
-    else if (above) lines.push(t.toPass(esc(above.login), difference(Math.max(0, amount(above) - amount(mine)))))
-    if (below) lines.push('<span class="muted">' + t.aheadOf(esc(below.login), difference(Math.max(0, amount(mine) - amount(below)))) + '</span>')
-    gap = lines.map((line) => '<div class="gap num">' + line + '</div>').join('')
-  }
-  const place = mine && mine.rank
-    ? '<div class="big num">#' + mine.rank + '</div><div class="of">' + t.of(count(board.participants)) + '</div><div class="jump">' + t.jumpToMe + ' ' + icon('down', 12) + '</div>'
-    : '<div class="of">' + t.unranked + '</div>'
-  const ownFlag = overview.account.showFlag && overview.account.shareCountry ? loginFlag(overview.account.country) : ''
-  // With a place on the board, the card takes you to your row.
-  const jump = mine && mine.rank ? ' data-action="jump-me" role="button" tabindex="0"' : ''
-  return '<div class="me"' + jump + '>' + avatar(login, 40, overview.account.avatarUrl) + '<div class="who"><div class="login">' + esc(login) + ownFlag + '</div><div class="detail num">' + detail + '</div>' + gap + '</div>' +
-    '<div class="place">' + place + '</div></div>'
+  if (!mine || !mine.rank) return '<div class="me compact"><span class="muted small">' + (mine && mine.tokens > 0 ? t.unranked : t.noUsageThisPeriod) + '</span></div>'
+  const above = board.entries.find((entry) => entry.rank === mine.rank - 1)
+  const chase = mine.rank === 1
+    ? '<span class="lead">' + t.leading + '</span>'
+    : above ? t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - mine.tokens)))) : ''
+  return '<div class="me compact" data-action="jump-me" role="button" tabindex="0"><span class="me-place num">#' + mine.rank + '</span>' +
+    '<span class="me-of">' + t.of(count(board.participants)) + '</span><span class="me-chase num">' + chase + '</span>' +
+    '<span class="jump">' + t.jumpToMe + ' ' + icon('down', 12) + '</span></div>'
 }
 
 /** First, second and third place: a gold, silver or bronze trophy with the place written large on its cup. */
@@ -580,17 +572,68 @@ function playerCard({ entry, board }) {
 }
 
 /** The board's rows; someone placed below what the board lists gets their own row pinned under it. */
+const PAGE_SIZE = 10
+/** The server sends a board 100 places at a time (offset 0, 100, 200 …). */
+const SERVER_PAGE = 100
+/** In the summary, places down to this one show without a gap. */
+const SUMMARY_TOP = 3
+const SUMMARY_AROUND = 2
+
+/**
+ * The board, as a summary (the top three, then the two above you, you and the two below, with how far the one just
+ * above is) or as the full ranking ten to a page, opening on your page. People without a place see the top ten.
+ */
 function rankTable(board, me) {
-  const account = state.overview.account
   const mine = board.mine
-  let pinned = ''
-  if (account && mine?.rank && !board.entries.some((entry) => entry.login === me)) {
-    const country = account.showFlag && account.shareCountry ? account.country : null
-    const own = { rank: mine.rank, login: me, country, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
-    pinned = '<div class="trow skipped">⋯</div><div class="pinned">' + rankRow(own, me, tokens(own.tokens)) + '</div>'
+  const rank = mine?.rank ?? null
+  const view = state.prefs.rankView
+  const toggle = segmented('rank-view', [['summary', t.rankSummary], ['all', t.rankAll]], view)
+  const head = '<div class="thead"><span>#</span><span>' + toggle + '</span><span>' + t.tokens + '</span><span>' + t.cost + '</span></div>'
+  const row = (entry) => rankRow(entry, me, tokens(entry.tokens))
+  // The rows near you come with the board (nearby) when you are past its top; on a short board they are in it.
+  const nearby = board.nearby ?? board.entries
+  const ownRow = (entry) => {
+    if (entry.rank !== rank) return row(entry)
+    const above = (board.nearby ?? board.entries).find((other) => other.rank === rank - 1)
+    const chase = above ? '<div class="trow chase num">▲ ' + t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - mine.tokens)))) + '</div>' : ''
+    return row(entry) + chase
   }
-  return '<div class="rank-table"><div class="thead"><span>#</span><span>' + t.colPlayer + '</span><span>' + t.tokens + '</span>' +
-    '<span>' + t.cost + '</span></div>' + board.entries.map((entry) => rankRow(entry, me, tokens(entry.tokens))).join('') + pinned + '</div>'
+  // A board of one page shows whole in the summary too.
+  if (view === 'summary' && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + board.entries.map(ownRow).join('') + '</div>'
+  if (view === 'summary' && rank) {
+    // Someone off the public boards is not among the lines; their own row goes in at their place.
+    const account = state.overview.account
+    const own = { rank, login: me, country: account.showFlag && account.shareCountry ? account.country : null, avatarUrl: account.avatarUrl, tokens: mine.tokens, cost: mine.cost }
+    const lines = nearby.some((entry) => entry.rank === rank) ? nearby : [...nearby, own].sort((a, b) => a.rank - b.rank)
+    const near = lines.filter((entry) => Math.abs(entry.rank - rank) <= SUMMARY_AROUND)
+    const top = board.entries.filter((entry) => entry.rank <= SUMMARY_TOP && entry.rank < near[0].rank)
+    const hidden = near[0].rank - (top.length ? top[top.length - 1].rank : 0) - 1
+    const gap = hidden > 0 ? '<div class="trow skipped">' + t.rankHidden(count(hidden)) + '</div>' : ''
+    return '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + '</div>'
+  }
+  const pages = Math.max(1, Math.ceil(board.participants / PAGE_SIZE))
+  const myPage = rank ? Math.floor((rank - 1) / PAGE_SIZE) : 0
+  const page = Math.min(state.boardPage ?? myPage, pages - 1)
+  // The board comes with its top 100; a page past them is asked for in hundreds as it is opened.
+  const loaded = board.entries.concat(...Object.values(state.boardPages))
+  const shown = loaded.filter((entry) => entry.rank > page * PAGE_SIZE && entry.rank <= (page + 1) * PAGE_SIZE)
+  if (shown.length === 0) {
+    void loadBoardPage(Math.floor((page * PAGE_SIZE) / SERVER_PAGE) * SERVER_PAGE)
+    return '<div class="rank-table paged">' + head + '<div class="empty-text">…</div></div>' + pager(page, pages, rank ? myPage : null)
+  }
+  // The line above the board says how far the next one up is, so your row here does not.
+  return '<div class="rank-table paged">' + head + shown.map(row).join('') + '</div>' + pager(page, pages, rank ? myPage : null)
+}
+
+/** Page buttons: the first and last page, the ones around the shown page, and gaps between. */
+function pager(page, pages, myPage) {
+  if (pages <= 1) return ''
+  const numbers = [...new Set([0, page - 1, page, page + 1, pages - 1])].filter((number) => number >= 0 && number < pages).sort((a, b) => a - b)
+  const buttons = numbers.map((number, index) => (index > 0 && number - numbers[index - 1] > 1 ? '<span class="pager-gap">…</span>' : '') +
+    '<button class="pager-number num" data-action="board-page" data-value="' + number + '" aria-current="' + (number === page) + '">' + (number + 1) + '</button>').join('')
+  const step = (to, name, label, off) => '<button class="icon-button" data-action="board-page" data-value="' + to + '" aria-label="' + label + '"' + (off ? ' disabled' : '') + '>' + icon(name, 14) + '</button>'
+  const mineButton = myPage !== null && myPage !== page ? '<button class="pager-mine" data-action="board-page" data-value="' + myPage + '">' + t.jumpToMe + '</button>' : ''
+  return '<div class="pager">' + step(page - 1, 'left', t.previous, page === 0) + buttons + step(page + 1, 'right', t.next, page === pages - 1) + mineButton + '</div>'
 }
 
 
@@ -677,14 +720,15 @@ function rankingTab(overview) {
   const { board, prefs } = state
   const parts = ['<div class="scope">' + scope + '</div>']
   if (!overview.account) parts.push(signInCard(overview))
-  else if (board) parts.push('<section>' + meCard(overview, board) + '</section>')
+  // The full ranking has no row of yours on most pages, so it keeps your place above it; the summary shows your row.
+  else if (board && prefs.rankView === 'all') parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
 
   // Countries come with the board; a saved country with no one on this board still shows as chosen.
   const boardCountries = board?.countries ?? []
-  const regions = [['all', '🌐 ' + t.worldwide],
-    ...boardCountries.map((entry) => [entry.country, flag(entry.country) + ' ' + countryName(entry.country) + ' · ' + count(entry.participants)])]
+  const regions = [['all', t.worldwide, '🌐 '],
+    ...boardCountries.map((entry) => [entry.country, countryName(entry.country) + ' · ' + count(entry.participants), flag(entry.country) + ' '])]
   if (prefs.country !== 'all' && !boardCountries.some((entry) => entry.country === prefs.country)) {
-    regions.push([prefs.country, flag(prefs.country) + ' ' + countryName(prefs.country)])
+    regions.push([prefs.country, countryName(prefs.country), flag(prefs.country) + ' '])
   }
   let countryNote = ''
   if (prefs.country !== 'all') {
@@ -692,7 +736,7 @@ function rankingTab(overview) {
     const join = account && !(account.showFlag && account.shareCountry) ? ' ' + t.countryBoardJoin(t.showFlag) : ''
     countryNote = '<div class="muted small">' + t.countryBoardNote + join + '</div>'
   }
-  parts.push(boardSection(board, familyDropdown() + dropdown('country', t.countryLabel, regions, prefs.country), countryNote))
+  parts.push(boardSection(board, familyDropdown() + dropdown('country', t.countryLabel, regions, prefs.country, true), countryNote))
   if (state.boardError) parts.push(notice(t.boardFailed, state.boardError, 'error'))
   return parts.join('')
 }
@@ -706,12 +750,14 @@ function familyDropdown() {
 function boardSection(board, filters, note) {
   const { prefs } = state
   const atCurrent = !board || board.periodTo >= todayUtc()
-  const boardParts = ['<div class="controls"><div class="filters">' + filters + '</div>' +
-    '<div class="line">' + segmented('period', [['day', t.day], ['week', t.week], ['month', t.month]], prefs.period) + '</div>' +
-    '<div class="line"><div class="period"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (board ? '' : ' disabled') + '>' + icon('left', 15) + '</button>' +
-    '<span class="label">' + (board ? periodLabel(board) : '…') + '</span>' +
-    '<button class="icon-button" data-action="next" aria-label="' + t.next + '"' + (atCurrent ? ' disabled' : '') + '>' + icon('right', 15) + '</button>' +
-    (board ? '<span class="count num">' + t.ranked(count(board.participants)) + '</span>' : '') + '</div></div>' + note + '</div>']
+  // One line: the filters, then the period's buttons between the arrows to earlier and later periods. Looking at an
+  // earlier period, its button reads that period ("Nov 3", "November") instead of "Day" or "Month".
+  const earlier = board && !atCurrent ? (prefs.period === 'week' ? shortDay(board.periodFrom) + '~' : periodLabel(board)) : null
+  const periods = [['day', t.day], ['week', t.week], ['month', t.month]].map(([value, text]) => [value, value === prefs.period && earlier ? earlier : text])
+  const stepper = '<div class="period-step"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (board ? '' : ' disabled') + '>' + icon('left', 14) + '</button>' +
+    segmented('period', periods, prefs.period) +
+    '<button class="icon-button" data-action="next" aria-label="' + t.next + '"' + (atCurrent ? ' disabled' : '') + '>' + icon('right', 14) + '</button></div>'
+  const boardParts = ['<div class="controls"><div class="filters one-line">' + filters + stepper + '</div>' + note + '</div>']
 
   if (board) {
     const me = state.overview.account?.login
@@ -744,7 +790,8 @@ function leaguesView(overview) {
     iconButton('league-dialog', 'create', 'plus', t.leagueAdd) + '</div>' +
     '<div class="muted small">' + (state.inviteCopied ? t.leagueCopied : t.leagueInvite + ' <span class="num">' + shownCode(league) + '</span>') + '</div></div>']
   const board = state.leagueBoard
-  if (board) parts.push('<section>' + meCard(overview, board) + '</section>')
+  // As on the people's board, the summary shows your row and only the full ranking keeps your place above it.
+  if (board && state.prefs.rankView === 'all') parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
   parts.push(boardSection(board, familyDropdown(), ''))
   parts.push(error)
   return parts.join('')
@@ -945,24 +992,31 @@ function foldersGroup(overview) {
 }
 
 /**
- * What the macOS menu bar shows: each service's limit (by its logo), the time to the reset, today's usage and this
- * week's rank, with a preview. Windows and Linux trays take no text, so they have no such settings.
+ * What the macOS menu bar shows, at the top of Settings: a preview of the bar, then a switch for each service's limit
+ * (with its logo and how much is used now), then what shows beside them. Windows and Linux trays take no text, so
+ * they have no such settings.
  */
 function menuBarGroup(overview) {
   if (!IS_MAC) return ''
   const settings = overview.menuBar
   const found = (id) => overview.limits.find((service) => service.service === id)
-  const services = SERVICES.map(([id, name]) => {
+  const switchFor = (name, label, checked, disabled = false) =>
+    '<button class="switch" role="switch" aria-checked="' + checked + '" aria-label="' + esc(label) + '" data-action="menubar-toggle" data-value="' + name + '"' + (disabled ? ' disabled' : '') + '></button>'
+  const services = SERVICES.map(([id, name, logoId]) => {
     const service = found(id)
     const top = service && fullest(service)
     const detail = service ? [service.plan, windowLabel(top) + ' ' + Math.round(top.used) + '%'].filter(Boolean).map(esc).join(' · ') : t.limitNone
-    return setting('menubar-toggle', t.menuBarLimit(name), detail, settings[id] && Boolean(service), !service, id)
+    return '<div class="setting with-logo' + (service ? '' : ' disabled') + '">' + logo(logoId, 20) +
+      '<div class="text"><div class="title">' + name + '</div><div class="detail">' + detail + '</div></div>' +
+      switchFor(id, t.menuBarLimit(name), settings[id] && Boolean(service), !service) + '</div>'
   }).join('')
-  const today = '<div class="setting"><div class="text"><div class="title">' + t.menuBarToday + '</div></div>' +
-    segmented('menubar-today', [['off', t.menuBarOff], ['cost', t.menuBarCost], ['tokens', t.menuBarTokens]], settings.today) + '</div>'
+  const line = (title, control) => '<div class="setting"><div class="text"><div class="title">' + title + '</div></div>' + control + '</div>'
+  const extras = line(t.menuBarResets, switchFor('resets', t.menuBarResets, settings.resets)) +
+    line(t.menuBarToday, segmented('menubar-today', [['off', t.menuBarOff], ['cost', t.menuBarCost], ['tokens', t.menuBarTokens]], settings.today)) +
+    line(t.menuBarRank, switchFor('rank', t.menuBarRank, settings.rank))
   // The preview follows the worker's update_status: with no limits at all the bar keeps today's usage and the rank.
   const shown = SERVICES.filter(([id]) => settings[id] && found(id))
-    .map(([id, , logoId]) => '<span class="mb-item">' + logo(logoId, 13) + esc(menuBarText(found(id), settings)) + '</span>')
+    .map(([id, , logoId]) => '<span class="mb-item">' + logo(logoId, 14) + esc(menuBarText(found(id), settings)) + '</span>')
   const parts = []
   const todayText = { cost: '$' + overview.today.cost.toFixed(2), tokens: tokens(overview.today.tokens) }
   if (overview.limits.length === 0) parts.push(tokens(overview.today.tokens), todayText.cost)
@@ -970,21 +1024,21 @@ function menuBarGroup(overview) {
   if (overview.weekRank && (overview.limits.length === 0 || settings.rank)) parts.push('#' + overview.weekRank)
   // The services' items sit left of the app's (set_tray_status in main.rs).
   const preview = '<div class="menubar-preview">' + shown.join('') + '<span class="mb-item"><img src="logo.png" alt="">' + esc(parts.join(' · ')) + '</span></div>'
-  return groupTitle(t.groupMenuBar) + '<section class="stack"><div class="muted small">' + t.menuBarDetail + '</div>' + services +
-    setting('menubar-toggle', t.menuBarResets, '', settings.resets, false, 'resets') + today +
-    setting('menubar-toggle', t.menuBarRank, '', settings.rank, false, 'rank') + preview + '</section>'
+  return groupTitle(t.groupMenuBar) + '<section class="stack menubar-group">' + preview + '<div class="muted small">' + t.menuBarDetail + '</div>' +
+    '<div class="mb-section">' + t.limitsTitle + '</div>' + services + '<div class="mb-section">' + t.menuBarExtras + '</div>' + extras + '</section>'
 }
 
 function settingsTab(overview) {
   const account = overview.account
   const appGroup = groupTitle(t.groupApp) + '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + themeSetting() + languageSetting() + '</section>'
-  if (!account) return signInCard(overview) + menuBarGroup(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
-  return groupTitle(t.groupVisibility) + '<section class="stack">' +
+  // The menu bar and the app's own settings come first, as everyone changes those.
+  if (!account) return menuBarGroup(overview) + appGroup + signInCard(overview) + foldersGroup(overview) + notice(t.privacyTitle, t.privacy)
+  return menuBarGroup(overview) + appGroup + groupTitle(t.groupVisibility) + '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     setting('toggle-flag', t.showFlag, t.showFlagDetail, account.showFlag && account.shareCountry, !account.shareCountry) + '</section>' +
-    menuBarGroup(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+    foldersGroup(overview) + notice(t.privacyTitle, t.privacy)
 }
 
 // ---- World map ----
@@ -1037,19 +1091,20 @@ function updateBanner(overview) {
       '<div class="small">' + esc(t.pluginEndBody) + '</div></div>' +
       '<button class="button primary" data-action="open-download">' + t.pluginEndAction + '</button></div>'
   }
-  const update = desktopApp ? state.appUpdate : overview.update
-  if (!update) return ''
-  const [title, action, label] = desktopApp
-    ? [t.updateReady(update.version), 'app-restart', t.updateRestart]
-    : [t.updateAvailable(update.version), 'plugin-update', t.updateOpen]
-  const detail = [update.required ? t.updateRequired : '', desktopApp ? '' : t.updatePluginHint].filter(Boolean).join(' ')
-  return '<div class="notice update-banner' + (update.required ? ' required' : '') + '"><div class="text"><div class="title">' + esc(title) + '</div>' +
-    (detail ? '<div class="small">' + esc(detail) + '</div>' : '') + '</div>' +
-    '<button class="button primary" data-action="' + action + '">' + label + '</button></div>'
+  return ''
 }
 
+/**
+ * The bottom line: when the last scan was, or a downloaded update with its restart button, which waits there instead of
+ * pushing the window's content down; red when the server asks for it now.
+ */
 function footer(overview) {
-  return '<footer><span class="status">' + esc(statusText(overview)) + '</span>' +
+  const update = desktopApp && state.appUpdate
+  const status = update
+    ? '<span class="status update' + (update.required ? ' required' : '') + '" title="' + esc(update.required ? t.updateRequired : '') + '">' +
+      esc(t.updateReady(update.version)) + '</span><button class="button primary small" data-action="app-restart">' + t.updateRestart + '</button>'
+    : '<span class="status">' + esc(statusText(overview)) + '</span>'
+  return '<footer>' + status +
     '<button class="icon-button' + (overview.scanning ? ' spin' : '') + '" data-action="refresh" aria-label="' + t.refresh + '" title="' + t.refresh + '"' + (overview.scanning ? ' disabled' : '') + '>' + icon('refresh', 15) + '</button></footer>'
 }
 
@@ -1230,6 +1285,23 @@ function applyLanguage() {
   void orca.plugin.request('language.set', { language }).catch(() => undefined)
 }
 
+/** Places offset + 1 to offset + 100 of the people's board shown, for the full ranking's pages past its top 100. */
+async function loadBoardPage(offset) {
+  if (state.boardPages[offset] || loading.has('page:' + offset)) return
+  loading.add('page:' + offset)
+  const { period, family, country } = state.prefs
+  const query = { period, family, metric: 'tokens', offset }
+  if (state.boardDate) query.date = state.boardDate
+  if (country !== 'all') query.country = country
+  try {
+    state.boardPages[offset] = (await orca.plugin.request('board.get', query)).entries
+  } catch (failure) {
+    state.boardError = failureText(failure)
+  }
+  loading.delete('page:' + offset)
+  render()
+}
+
 async function loadBoard() {
   if (state.prefs.scope === 'countries') return loadCountries()
   if (state.prefs.scope === 'leagues') return loadLeagueBoard()
@@ -1375,6 +1447,9 @@ function choose(changes) {
 
 function chooseBoard(changes, boardDate = null) {
   state.boardDate = boardDate
+  // A new board opens on your page again, and its later hundreds are asked for again.
+  state.boardPage = null
+  state.boardPages = {}
   choose(changes)
   void loadBoard()
 }
@@ -1390,6 +1465,8 @@ const ACTIONS = {
   },
   period: (value) => chooseBoard({ period: value }),
   scope: (value) => chooseBoard({ scope: value }),
+  'rank-view': (value) => { state.boardPage = null; choose({ rankView: value }) },
+  'board-page': (value) => { state.boardPage = Number(value); render() },
   'country-measure': (value) => choose({ countryMeasure: value }),
   country: (value) => selectCountry(value, true),
   'country-ranking': (value) => chooseBoard({ scope: 'people', country: value }),
@@ -1419,6 +1496,11 @@ const ACTIONS = {
   },
   'account-panel': () => { state.accountPanel = true; render() },
   'jump-me': () => {
+    // In the full ranking your row is on your page; in the summary it is always shown.
+    if (state.prefs.rankView === 'all' && state.boardPage !== null) {
+      state.boardPage = null
+      render()
+    }
     const row = document.querySelector('.board .trow.self')
     if (!row) return
     row.scrollIntoView({ behavior: 'smooth', block: 'center' })

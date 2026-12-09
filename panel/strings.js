@@ -1,6 +1,10 @@
 // Panel text in the eight languages the panel offers. The person picks one in Settings, or it
 // follows the system language; a language it does not have reads English.
 const en = {
+  rankSummary: 'Summary',
+  rankAll: 'All',
+  rankHidden: (n) => '⋯ ' + n + ' more ⋯',
+  menuBarExtras: 'Also show',
   loginAvailable: 'Available.',
   editProfile: 'Edit profile',
   limitsTitle: 'Subscription limits',
@@ -233,6 +237,10 @@ const en = {
 }
 
 const ko = {
+  rankSummary: '요약',
+  rankAll: '전체 순위',
+  rankHidden: (n) => '⋯ ' + n + '명 ⋯',
+  menuBarExtras: '함께 표시',
   loginAvailable: '사용할 수 있는 아이디예요.',
   editProfile: '프로필 수정',
   limitsTitle: '구독 한도',
@@ -465,6 +473,10 @@ const ko = {
 }
 
 const ja = {
+  rankSummary: '概要',
+  rankAll: '全順位',
+  rankHidden: (n) => '⋯ ' + n + ' 人 ⋯',
+  menuBarExtras: '一緒に表示',
   loginAvailable: '使えるユーザー名です。',
   editProfile: 'プロフィールを編集',
   limitsTitle: 'サブスクリプションの上限',
@@ -697,6 +709,10 @@ const ja = {
 }
 
 const zhHans = {
+  rankSummary: '概览',
+  rankAll: '全部排名',
+  rankHidden: (n) => '⋯ ' + n + ' 人 ⋯',
+  menuBarExtras: '同时显示',
   loginAvailable: '可以使用。',
   editProfile: '编辑资料',
   limitsTitle: '订阅额度',
@@ -929,6 +945,10 @@ const zhHans = {
 }
 
 const zhHant = {
+  rankSummary: '概覽',
+  rankAll: '全部排名',
+  rankHidden: (n) => '⋯ ' + n + ' 人 ⋯',
+  menuBarExtras: '同時顯示',
   loginAvailable: '可以使用。',
   editProfile: '編輯個人資料',
   limitsTitle: '訂閱額度',
@@ -1142,6 +1162,10 @@ const zhHant = {
 }
 
 const es = {
+  rankSummary: 'Resumen',
+  rankAll: 'Todo',
+  rankHidden: (n) => '⋯ ' + n + ' más ⋯',
+  menuBarExtras: 'Mostrar también',
   loginAvailable: 'Disponible.',
   editProfile: 'Editar perfil',
   limitsTitle: 'Límites de suscripción',
@@ -1374,6 +1398,10 @@ const es = {
 }
 
 const fr = {
+  rankSummary: 'Résumé',
+  rankAll: 'Tout',
+  rankHidden: (n) => '⋯ ' + n + ' de plus ⋯',
+  menuBarExtras: 'Afficher aussi',
   loginAvailable: 'Disponible.',
   editProfile: 'Modifier le profil',
   limitsTitle: 'Limites d\'abonnement',
@@ -1606,6 +1634,10 @@ const fr = {
 }
 
 const de = {
+  rankSummary: 'Übersicht',
+  rankAll: 'Alle',
+  rankHidden: (n) => '⋯ ' + n + ' weitere ⋯',
+  menuBarExtras: 'Außerdem zeigen',
   loginAvailable: 'Verfügbar.',
   editProfile: 'Profil bearbeiten',
   limitsTitle: 'Abo-Limits',
