@@ -76,6 +76,8 @@ const state = {
   /** The name of the dropdown whose menu is open, or null. */
   openDropdown: null,
   actionError: null,
+  /** Why the folder last picked in Settings was not added, or null. */
+  folderError: null,
   /** In the desktop app: the downloaded update, { version, required }, or null. */
   appUpdate: null
 }
@@ -837,16 +839,53 @@ function connectionsCard(overview) {
 
 const groupTitle = (title) => '<h2 class="group-title">' + title + '</h2>'
 
+const FOLDER_TOOLS = [['claude', 'Claude Code', '#E5875F'], ['codex', 'Codex', '#5B8DEF']]
+
+/**
+ * The folders the last scan read Claude Code's and Codex's logs from, by tool, and the button to add one. An added
+ * folder the scan did not read (it has no logs, or is being read for the first time) is listed too, so it can go.
+ */
+function foldersGroup(overview) {
+  const tags = { default: t.folderDefault, found: t.folderFound, orca: t.folderOrca }
+  const read = new Set(overview.folders.filter((folder) => folder.source === 'added').map((folder) => folder.path))
+  const unread = overview.addedFolders.filter((folder) => !read.has(folder.shown))
+  const addedPath = (shown) => overview.addedFolders.find((folder) => folder.shown === shown)?.path
+  const row = (title, tag, detail, removePath) =>
+    '<div class="identity folder-row"><div class="text"><div class="title">' + title + (tag ? '<span class="folder-tag">' + tag + '</span>' : '') + '</div>' +
+    '<div class="detail">' + detail + '</div></div>' +
+    (removePath ? '<button class="button ghost" data-action="folder-remove" data-value="' + esc(removePath) + '">' + t.folderRemove + '</button>' : '') + '</div>'
+  const folderRow = (folder) => {
+    // Orca's and Cowork's folders have long machine-made paths, so they show a name and keep the path as a tooltip.
+    const named = { orca: t.folderOrca, cowork: t.folderCowork }[folder.source]
+    const title = named ? '<span class="plain" title="' + esc(folder.path) + '">' + named + '</span>' : '<span class="path">' + esc(folder.path) + '</span>'
+    const detail = folder.files > 0 ? t.folderFiles(count(folder.files), ago(folder.latest)) : t.folderNoRecent
+    return row(title, folder.source === 'orca' ? '' : tags[folder.source], detail, folder.source === 'added' ? addedPath(folder.path) : null)
+  }
+  // A folder just removed stays in the last scan's list until the next scan ends; it is hidden at once.
+  const listed = overview.folders.filter((folder) => folder.source !== 'added' || addedPath(folder.path))
+  const tools = FOLDER_TOOLS.map(([tool, name, color]) => {
+    const folders = listed.filter((folder) => folder.tool === tool)
+    return '<div class="folder-tool"><span class="folder-dot" style="background:' + color + '"></span>' + name + '</div>' +
+      '<div class="identities">' + (folders.map(folderRow).join('') || '<div class="muted small">' + t.folderNone + '</div>') + '</div>'
+  }).join('')
+  const waiting = unread.length === 0 ? '' : '<div class="identities">' +
+    unread.map((folder) => row('<span class="path">' + esc(folder.shown) + '</span>', '', overview.scanning ? t.folderWaiting : t.folderMissing, folder.path)).join('') + '</div>'
+  const error = state.folderError ? '<div class="small error-text">' + esc(state.folderError) + '</div>' : ''
+  return groupTitle(t.groupFolders) + '<section class="stack"><div class="muted small">' + t.foldersDetail + '</div>' + tools + waiting +
+    '<div class="buttons"><button class="button" data-action="folder-add">' + icon('plus', 14) + t.folderAdd + '</button></div>' + error +
+    '<div class="muted small">' + t.folderHint + '</div></section>'
+}
+
 function settingsTab(overview) {
   const account = overview.account
   const appGroup = groupTitle(t.groupApp) + '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + themeSetting() + languageSetting() + '</section>'
-  if (!account) return signInCard(overview) + appGroup + notice(t.privacyTitle, t.privacy)
+  if (!account) return signInCard(overview) + foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
   return groupTitle(t.groupVisibility) + '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     setting('toggle-flag', t.showFlag, t.showFlagDetail, account.showFlag && account.shareCountry, !account.shareCountry) + '</section>' +
-    appGroup + notice(t.privacyTitle, t.privacy)
+    foldersGroup(overview) + appGroup + notice(t.privacyTitle, t.privacy)
 }
 
 // ---- World map ----
@@ -1201,6 +1240,18 @@ async function run(name, input) {
   render()
 }
 
+/** Adds or removes a log folder; the refusals the worker answers with a code read as a line under the button. */
+async function changeFolders(name, input) {
+  try {
+    state.overview = await orca.plugin.request(name, input)
+    state.folderError = null
+  } catch (failure) {
+    const reason = failureText(failure)
+    state.folderError = t.folderErrors[reason] ?? reason
+  }
+  render()
+}
+
 function choose(changes) {
   Object.assign(state.prefs, changes)
   void orca.storage.set(PREFS_KEY, state.prefs).catch(() => undefined)
@@ -1265,6 +1316,8 @@ const ACTIONS = {
   'toggle-commits': () => run('account.set', { shareCommits: !state.overview.account.shareCommits }),
   'toggle-country': () => run('account.set', { shareCountry: !state.overview.account.shareCountry }),
   'toggle-alerts': () => run('alerts.set', { on: !state.overview.alerts }),
+  'folder-add': () => changeFolders('folders.add'),
+  'folder-remove': (value) => changeFolders('folders.remove', { path: value }),
   'toggle-flag': () => run('account.set', { showFlag: !state.overview.account.showFlag }),
   'avatar-choice': (value) => {
     state.avatarPicker = false

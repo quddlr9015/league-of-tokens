@@ -80,6 +80,33 @@ pub struct ScanResult {
     pub days: BTreeMap<String, DayTotals>,
     pub device_id: String,
     pub pending_files: usize,
+    /// The folders Claude Code's and Codex's logs were read from. Absent from results saved before folders were listed.
+    #[serde(default)]
+    pub folders: Vec<FolderSummary>,
+}
+
+/// One folder the scan reads, as Settings lists it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSummary {
+    /// "claude" or "codex".
+    pub tool: String,
+    /// The folder, with the home folder written as ~.
+    pub path: String,
+    /// "default" (~/.claude, ~/.codex), "found" (named by a variable or found beside them), "orca" (an account Orca
+    /// signed in to), "cowork" (Claude's Cowork) or "added" (picked in Settings).
+    pub source: String,
+    /// Logs in it changed in the last 40 days, and when the newest changed (ms), or None without any.
+    pub files: usize,
+    pub latest: Option<i64>,
+}
+
+/// A folder holding Claude Code's or Codex's logs, and the folders inside it that hold them.
+struct LogFolder {
+    tool: &'static str,
+    shown: PathBuf,
+    source: &'static str,
+    roots: Vec<PathBuf>,
 }
 
 /// What reading one log found; it joins the ledger once every log of the batch is read.
@@ -563,6 +590,7 @@ struct LogFile {
     path: String,
     provider: &'static str,
     size: u64,
+    modified: i64,
 }
 
 /// Files under root (any depth) ending in .jsonl or .jsonl.zst, modified since modified_after.
@@ -577,7 +605,7 @@ fn jsonl_files(root: &Path, modified_after: i64, provider: &'static str, found: 
         } else if name.ends_with(".jsonl") || name.ends_with(".jsonl.zst") {
             if let Ok(info) = fs::metadata(&path) {
                 if modified_ms(&info) >= modified_after {
-                    found.push(LogFile { path: path.to_string_lossy().into_owned(), provider, size: info.len() });
+                    found.push(LogFile { path: path.to_string_lossy().into_owned(), provider, size: info.len(), modified: modified_ms(&info) });
                 }
             }
         }
@@ -596,7 +624,7 @@ fn entry_names(dir: &Path) -> Vec<String> {
 
 fn recent_file(path: PathBuf, modified_after: i64, provider: &'static str) -> Option<LogFile> {
     let info = fs::metadata(&path).ok()?;
-    (info.is_file() && modified_ms(&info) >= modified_after).then(|| LogFile { path: path.to_string_lossy().into_owned(), provider, size: info.len() })
+    (info.is_file() && modified_ms(&info) >= modified_after).then(|| LogFile { path: path.to_string_lossy().into_owned(), provider, size: info.len(), modified: modified_ms(&info) })
 }
 
 /// Gemini CLI's and Qwen Code's chats: <root>/<project>/chats/session-*.json(l).
@@ -660,6 +688,93 @@ fn account_folders(prefix: &str) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = subfolders(&home()).into_iter().filter(|folder| folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with(prefix))).collect();
     found.sort();
     found
+}
+
+/// The folders added in Settings, which the app passes to the scan in LOT_EXTRA_FOLDERS, joined as PATH is.
+fn added_folders() -> Vec<PathBuf> {
+    let list = std::env::var_os("LOT_EXTRA_FOLDERS").unwrap_or_default();
+    std::env::split_paths(&list).filter(|folder| !folder.as_os_str().is_empty()).collect()
+}
+
+/// Which tool's logs a folder holds: a Claude Code config folder has projects, a Codex home sessions or archived_sessions.
+pub fn folder_tool(folder: &Path) -> Option<&'static str> {
+    if folder.join("projects").is_dir() {
+        return Some("claude");
+    }
+    if folder.join("sessions").is_dir() || folder.join("archived_sessions").is_dir() {
+        return Some("codex");
+    }
+    None
+}
+
+/// The folders inside a Claude Code config folder or a Codex home that hold its logs.
+fn tool_roots(tool: &str, folder: &Path) -> Vec<PathBuf> {
+    match tool {
+        "claude" => vec![folder.join("projects")],
+        _ => vec![folder.join("sessions"), folder.join("archived_sessions")],
+    }
+}
+
+/// Every folder Claude Code's and Codex's logs are read from, most important first: ~/.claude, the folders
+/// CLAUDE_CONFIG_DIR names (like ccusage, a comma-separated list), ~/.config/claude, ~/.claude-* folders, Orca's extra
+/// Claude accounts and Cowork; then the same for Codex; then the folders added in Settings. The defaults are read even
+/// when a variable moves the tool elsewhere, as another app (the Codex app, Claude's desktop app) may still write
+/// there, and first, so their logs keep the names the ledger knows. A folder reached twice, through a link or a
+/// variable naming the default, is read once, under its first name; one whose logs are all read through another is
+/// left out, as Orca's main account is, whose folders link to ~/.claude and ~/.codex.
+fn log_folders(added: &[PathBuf]) -> Vec<LogFolder> {
+    let named = |variable: &str| -> Vec<PathBuf> {
+        let list = env(variable).unwrap_or_default();
+        list.split(',').map(str::trim).filter(|folder| !folder.is_empty()).map(PathBuf::from).collect()
+    };
+    let config_home = env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
+    let mut homes: Vec<(&'static str, PathBuf, &'static str)> = vec![("claude", home().join(".claude"), "default")];
+    homes.extend(named("CLAUDE_CONFIG_DIR").into_iter().map(|folder| ("claude", folder, "found")));
+    homes.push(("claude", config_home.join("claude"), "found"));
+    homes.extend(account_folders(".claude-").into_iter().map(|folder| ("claude", folder, "found")));
+    homes.extend(orca_account_homes("claude-profiles").into_iter().map(|folder| ("claude", folder, "orca")));
+    homes.push(("codex", home().join(".codex"), "default"));
+    homes.extend(named("CODEX_HOME").into_iter().map(|folder| ("codex", folder, "found")));
+    homes.extend(account_folders(".codex-").into_iter().map(|folder| ("codex", folder, "found")));
+    homes.extend(orca_account_homes("codex-accounts").into_iter().map(|folder| ("codex", folder, "orca")));
+
+    let mut folders: Vec<LogFolder> =
+        homes.into_iter().map(|(tool, folder, source)| LogFolder { tool, roots: tool_roots(tool, &folder), shown: folder, source }).collect();
+    // Cowork keeps one projects folder per session, listed as one folder.
+    let cowork = LogFolder {
+        tool: "claude",
+        shown: app_data_dir().join("Claude").join("local-agent-mode-sessions"),
+        source: "cowork",
+        roots: cowork_project_dirs(),
+    };
+    let first_codex = folders.iter().position(|folder| folder.tool == "codex").unwrap_or(folders.len());
+    folders.insert(first_codex, cowork);
+    for folder in added {
+        if let Some(tool) = folder_tool(folder) {
+            folders.push(LogFolder { tool, roots: tool_roots(tool, folder), shown: folder.clone(), source: "added" });
+        }
+    }
+    let mut seen = HashSet::new();
+    for folder in &mut folders {
+        folder.roots.retain(|root| root.is_dir() && seen.insert(fs::canonicalize(root).unwrap_or_else(|_| root.clone())));
+    }
+    folders.retain(|folder| !folder.roots.is_empty());
+    folders
+}
+
+/// Whether the logs in a folder are read already, by default or as an added folder, so adding it changes nothing.
+pub fn reads_already(folder: &Path, added: &[PathBuf]) -> bool {
+    let Some(tool) = folder_tool(folder) else { return false };
+    let read: HashSet<PathBuf> = log_folders(added).iter().flat_map(|known| known.roots.iter()).map(|root| fs::canonicalize(root).unwrap_or_else(|_| root.clone())).collect();
+    tool_roots(tool, folder).iter().filter(|root| root.is_dir()).any(|root| read.contains(&fs::canonicalize(root).unwrap_or_else(|_| root.clone())))
+}
+
+/// A folder as Settings shows it, with the home folder written as ~.
+pub fn shown(folder: &Path) -> String {
+    match folder.strip_prefix(home()) {
+        Ok(rest) if !rest.as_os_str().is_empty() => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        _ => folder.display().to_string(),
+    }
 }
 
 fn run(command: &str, args: &[String]) -> String {
@@ -898,36 +1013,22 @@ pub fn scan() -> io::Result<ScanResult> {
     let now = now_ms();
     let since_day = utc_day(now - WINDOW_DAYS * DAY_MS);
     let modified_after = now - (WINDOW_DAYS + 1) * DAY_MS;
-    // The default folder, then those CLAUDE_CONFIG_DIR or CODEX_HOME name: like ccusage, a comma-separated list, for
-    // several accounts. The default is read even when the variable moves the tool elsewhere, as another app (the
-    // Codex app, Claude's desktop app) may still write there, and first, so its logs keep the names the ledger knows.
-    let folders = |name: &str, default: PathBuf| -> Vec<PathBuf> {
-        let named = env(name).unwrap_or_default();
-        let listed = named.split(',').map(str::trim).filter(|folder| !folder.is_empty()).map(PathBuf::from);
-        std::iter::once(default).chain(listed).collect()
-    };
-    let mut roots: Vec<(&'static str, PathBuf)> = Vec::new();
-    for claude_home in folders("CLAUDE_CONFIG_DIR", home().join(".claude")) {
-        roots.push(("claude", claude_home.join("projects")));
-    }
-    let config_home = env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
-    roots.push(("claude", config_home.join("claude").join("projects")));
-    for claude_home in [account_folders(".claude-"), orca_account_homes("claude-profiles")].concat() {
-        roots.push(("claude", claude_home.join("projects")));
-    }
-    roots.extend(cowork_project_dirs().into_iter().map(|dir| ("claude", dir)));
-    let codex_homes = [folders("CODEX_HOME", home().join(".codex")), account_folders(".codex-"), orca_account_homes("codex-accounts")].concat();
-    for codex_home in codex_homes {
-        roots.push(("codex", codex_home.join("sessions")));
-        roots.push(("codex", codex_home.join("archived_sessions")));
-    }
-    // A folder reached twice, through a link or a variable naming the default, is read once, under its first name.
-    let mut seen_roots = HashSet::new();
-    roots.retain(|(_, root)| root.is_dir() && seen_roots.insert(fs::canonicalize(root).unwrap_or_else(|_| root.clone())));
 
     let mut files = Vec::new();
-    for (provider, root) in &roots {
-        jsonl_files(root, modified_after, provider, &mut files);
+    let mut folders = Vec::new();
+    for folder in log_folders(&added_folders()) {
+        let mut found = Vec::new();
+        for root in &folder.roots {
+            jsonl_files(root, modified_after, folder.tool, &mut found);
+        }
+        folders.push(FolderSummary {
+            tool: folder.tool.to_string(),
+            path: shown(&folder.shown),
+            source: folder.source.to_string(),
+            files: found.len(),
+            latest: found.iter().map(|file| file.modified).max(),
+        });
+        files.extend(found);
     }
     let gemini_home = env("GEMINI_CLI_HOME").map(PathBuf::from).unwrap_or_else(home);
     session_files(&gemini_home.join(".gemini").join("tmp"), modified_after, "gemini", &mut files);
@@ -1011,5 +1112,5 @@ pub fn scan() -> io::Result<ScanResult> {
     save_ledger(&ledger)?;
 
     let commits = read_commits(&ledger.repos, &since_day);
-    Ok(ScanResult { days: totals_per_day(&ledger, &since_day, commits), device_id: load_device_id()?, pending_files })
+    Ok(ScanResult { days: totals_per_day(&ledger, &since_day, commits), device_id: load_device_id()?, pending_files, folders })
 }

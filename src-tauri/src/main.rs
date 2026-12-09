@@ -38,6 +38,8 @@ struct Shell {
     tray_text: Mutex<Option<String>>,
     hidden_at: Mutex<Option<Instant>>,
     update: Mutex<Updates>,
+    /// Set while the folder picker is open, so the window it takes focus from stays open.
+    picking: Mutex<bool>,
 }
 
 #[derive(Default)]
@@ -231,11 +233,24 @@ fn create_popup(app: &AppHandle) -> tauri::Result<()> {
     // A popover: it goes away when you click elsewhere.
     let app_handle = app.clone();
     window.on_window_event(move |event| {
-        if let WindowEvent::Focused(false) = event {
+        let picking = *locked(&app_handle.state::<Shell>().picking);
+        if let (WindowEvent::Focused(false), false) = (event, picking) {
             hide_popup(&app_handle);
         }
     });
     Ok(())
+}
+
+/// Asks for a folder, attached to the window so it stays in front of it; None when the person cancels.
+pub fn pick_folder(app: &AppHandle) -> Option<std::path::PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    let window = app.get_webview_window("main")?;
+    let shell = app.state::<Shell>();
+    *locked(&shell.picking) = true;
+    let picked = app.dialog().file().set_parent(&window).blocking_pick_folder();
+    *locked(&shell.picking) = false;
+    let _ = window.set_focus();
+    picked.and_then(|folder| folder.into_path().ok())
 }
 
 fn hide_popup(app: &AppHandle) {
@@ -395,6 +410,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Shell::default())

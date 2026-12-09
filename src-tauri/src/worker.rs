@@ -9,6 +9,7 @@ use lot_engine::scan::{self, now_ms, utc_day, ScanResult, UsageRow};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -31,6 +32,8 @@ const LAST_SCAN_KEY: &str = "last-scan";
 const HERDR_SESSION_OFF_KEY: &str = "herdr-session-off";
 /// Language the panel last chose (it tells the worker); before that, the system's.
 const LANGUAGE_KEY: &str = "language";
+/// The log folders added in Settings, as full paths.
+const ADDED_FOLDERS_KEY: &str = "log-folders";
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const PRICING_MAX_AGE_MS: i64 = DAY_MS;
 const AUTO_SYNC: Duration = Duration::from_secs(10 * 60);
@@ -204,10 +207,13 @@ pub fn scan_and_print() -> i32 {
 /// Scans in a child process, this same program started with SCAN_ARGUMENT. A scan holds the ledger of every request
 /// read (hundreds of thousands of rows) in memory; a process that ends gives all of it back to the system, where the
 /// app's own process would keep hundreds of megabytes between scans.
-fn scan_in_child(log_places: &BTreeMap<String, String>) -> Result<ScanResult, String> {
+fn scan_in_child(log_places: &BTreeMap<String, String>, added_folders: &[PathBuf]) -> Result<ScanResult, String> {
     let program = std::env::current_exe().map_err(|failure| failure.to_string())?;
     let mut child = std::process::Command::new(program);
     child.arg(SCAN_ARGUMENT).envs(log_places).stdin(std::process::Stdio::null());
+    if let Ok(list) = std::env::join_paths(added_folders) {
+        child.env("LOT_EXTRA_FOLDERS", list);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -255,6 +261,24 @@ impl Worker {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn added_folders(&self) -> Vec<PathBuf> {
+        let stored = self.storage.get(ADDED_FOLDERS_KEY);
+        stored.as_array().into_iter().flatten().filter_map(|folder| folder.as_str().map(PathBuf::from)).collect()
+    }
+
+    fn save_added_folders(&self, folders: &[PathBuf]) {
+        let list: Vec<String> = folders.iter().map(|folder| folder.to_string_lossy().into_owned()).collect();
+        self.storage.set(ADDED_FOLDERS_KEY, json!(list));
+    }
+
+    /// Scans again behind the reply, so a changed list of folders shows up once its logs are read.
+    fn sync_in_background(self: &Arc<Self>) {
+        let worker = self.clone();
+        thread::spawn(move || {
+            worker.sync();
+        });
     }
 
     /// Loads what the last run left, shows it, signs in and scans; then scans again every ten minutes.
@@ -526,6 +550,8 @@ impl Worker {
             "pendingMerge": state.pending_merge.as_ref().map(|(login, _)| json!({ "login": login })),
             // Updates of the desktop app are the app's own (orca.desktopApp), not a plugin catalog's.
             "update": null,
+            "folders": state.scan.as_ref().map(|result| json!(result.folders)).unwrap_or_else(|| json!([])),
+            "addedFolders": self.added_folders().iter().map(|folder| json!({ "path": folder.to_string_lossy(), "shown": scan::shown(folder) })).collect::<Vec<_>>(),
         })
     }
 
@@ -615,7 +641,7 @@ impl Worker {
         let pricing = self.load_pricing();
         self.lock().pricing = pricing;
         let log_places = self.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        let error = match scan_in_child(&log_places) {
+        let error = match scan_in_child(&log_places, &self.added_folders()) {
             Ok(result) => {
                 let scanned_at = now_ms();
                 {
@@ -971,6 +997,28 @@ impl Worker {
             "avatars.get" => {
                 let urls: Vec<String> = input["urls"].as_array().into_iter().flatten().filter_map(|url| url.as_str().map(String::from)).collect();
                 Ok(self.avatars(&urls))
+            }
+            // Refusals the panel words itself come back as their code.
+            "folders.add" => {
+                let Some(folder) = crate::pick_folder(&self.app) else { return Ok(self.overview()) };
+                let mut added = self.added_folders();
+                if scan::folder_tool(&folder).is_none() {
+                    return Err("not_log_folder".into());
+                }
+                if scan::reads_already(&folder, &added) {
+                    return Err("folder_known".into());
+                }
+                added.push(folder);
+                self.save_added_folders(&added);
+                self.sync_in_background();
+                Ok(self.publish())
+            }
+            "folders.remove" => {
+                let mut added = self.added_folders();
+                added.retain(|folder| folder.to_string_lossy() != text("path"));
+                self.save_added_folders(&added);
+                self.sync_in_background();
+                Ok(self.publish())
             }
             "alerts.set" => {
                 let on = input["on"].as_bool().unwrap_or(true);
