@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Rect, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Rect, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -289,9 +289,71 @@ fn toggle_popup(app: &AppHandle, icon: Option<Rect>) {
     }
 }
 
-fn place_popup(window: &WebviewWindow, icon: Option<Rect>) -> Option<()> {
+/// The tray icon's place: from the click, else asked of the tray (opening the app again from Finder or the Start menu).
+fn tray_rect(window: &WebviewWindow, clicked: Option<Rect>) -> Option<Rect> {
+    clicked.or_else(|| window.app_handle().tray_by_id("main").and_then(|tray| tray.rect().ok().flatten()))
+}
+
+/// macOS lays screens out in points, and the tray gives the icon's place in pixels of the icon's screen; with screens of
+/// different scales, pixels of one do not line up with another's, so the window is placed in points. The icon's screen
+/// is the one where the icon, read at that screen's scale, falls inside the screen and in its menu bar.
+#[cfg(target_os = "macos")]
+fn place_popup(window: &WebviewWindow, clicked: Option<Rect>) -> Option<()> {
+    use tauri::{LogicalPosition, Position, Size};
+    const MENU_BAR_POINTS: f64 = 60.0;
+    const MARGIN: f64 = 4.0;
+    let pixels = |position: &Position| match position {
+        Position::Physical(at) => (at.x as f64, at.y as f64),
+        Position::Logical(at) => (at.x, at.y),
+    };
+    let monitors = window.available_monitors().ok()?;
+    let icon = tray_rect(window, clicked).and_then(|rect| {
+        let (x, y) = pixels(&rect.position);
+        let (width, height) = match rect.size {
+            Size::Physical(size) => (size.width as f64, size.height as f64),
+            Size::Logical(size) => (size.width, size.height),
+        };
+        monitors.iter().find_map(|monitor| {
+            let scale = monitor.scale_factor();
+            let (left, top) = (monitor.position().x as f64 / scale, monitor.position().y as f64 / scale);
+            let (right, bottom) = (left + monitor.size().width as f64 / scale, top + monitor.size().height as f64 / scale);
+            // The icon's middle, as its edge can sit a point above the screen.
+            let (middle_x, middle_y) = ((x + width / 2.0) / scale, (y + height / 2.0) / scale);
+            let inside = middle_x >= left && middle_x < right && middle_y >= top && middle_y < bottom && middle_y - top < MENU_BAR_POINTS;
+            let (icon_x, icon_y) = (x / scale, y / scale);
+            inside.then(|| (monitor.clone(), icon_x, icon_y, width / scale, height / scale))
+        })
+    });
+    let monitor = match &icon {
+        Some((monitor, ..)) => monitor.clone(),
+        None => window.primary_monitor().ok().flatten()?,
+    };
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    let (left, top) = (area.position.x as f64 / scale, area.position.y as f64 / scale);
+    let (area_width, area_height) = (area.size.width as f64 / scale, area.size.height as f64 / scale);
+    // A window made taller than this screen is shortened to fit it.
+    let size = window.outer_size().ok()?.to_logical::<f64>(window.scale_factor().ok()?);
+    let width = size.width;
+    let height = size.height.min(area_height - 2.0 * MARGIN);
+    let _ = window.set_size(LogicalSize::new(width, height));
+    // Under the icon, or at the top right of the main screen when there is no icon to go by.
+    let (x, y) = match icon {
+        Some((_, icon_x, icon_y, icon_width, icon_height)) => (icon_x + icon_width / 2.0 - width / 2.0, icon_y + icon_height + MARGIN),
+        None => (left + area_width, top),
+    };
+    let x = x.max(left + MARGIN).min(left + area_width - width - MARGIN);
+    let y = y.max(top + MARGIN).min(top + area_height - height - MARGIN);
+    window.set_position(LogicalPosition::new(x, y)).ok()
+}
+
+/// Windows places everything in one space of pixels across screens. Linux trays do not say where their icon is, so
+/// there the window opens at the top right of the screen with the pointer.
+#[cfg(not(target_os = "macos"))]
+fn place_popup(window: &WebviewWindow, clicked: Option<Rect>) -> Option<()> {
+    use tauri::{PhysicalPosition, PhysicalSize};
     let scale = window.scale_factor().ok()?;
-    let icon = icon.map(|rect| (rect.position.to_physical::<f64>(scale), rect.size.to_physical::<f64>(scale)));
+    let icon = tray_rect(window, clicked).map(|rect| (rect.position.to_physical::<f64>(scale), rect.size.to_physical::<f64>(scale)));
     let point = match icon {
         Some((position, _)) => position,
         None => window.cursor_position().ok()?,
@@ -310,7 +372,7 @@ fn place_popup(window: &WebviewWindow, icon: Option<Rect>) -> Option<()> {
     let (mut x, mut y) = (left + area_width, top);
     if let Some((position, icon_size)) = icon {
         x = position.x + icon_size.width / 2.0 - width / 2.0;
-        y = if cfg!(target_os = "macos") { position.y + icon_size.height + margin } else { position.y - height - margin };
+        y = position.y - height - margin;
     }
     x = x.max(left + margin).min(left + area_width - width - margin);
     y = y.max(top + margin).min(top + area_height - height - margin);
