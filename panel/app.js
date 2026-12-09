@@ -624,7 +624,7 @@ function countryRows(countryBoard, mine) {
   return '<div class="rows">' + ranked.map((entry) => {
     const leader = leaderOf(entry)
     const classes = 'row country' + (entry.country === mine ? ' mine' : '') + (entry.country === state.selectedCountry ? ' selected' : '')
-    return '<div class="' + classes + '" data-action="country" data-value="' + entry.country + '"><span class="place num">' + entry.rank + '</span>' +
+    return '<div class="' + classes + '" data-action="country" data-value="' + esc(entry.country) + '"><span class="place num">' + entry.rank + '</span>' +
       '<span class="flag" aria-hidden="true">' + flag(entry.country) + '</span>' +
       '<div class="who"><div class="line"><span class="login">' + esc(countryName(entry.country)) +
       (entry.country === mine ? '<span class="you">' + t.yourCountry + '</span>' : '') + '</span>' +

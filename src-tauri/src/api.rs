@@ -50,10 +50,20 @@ pub fn request(method: &str, path: &str, token: Option<&str>, body: Option<Value
     }
 }
 
-/// A picture as a data URL, or None when it is not an image or is over 256 KB.
+/// Where profile pictures come from: GitHub's and Google's picture servers, and this server's uploads.
+fn picture_host(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host == API_ORIGIN.trim_start_matches("https://") || host.ends_with(".githubusercontent.com") || host.ends_with(".googleusercontent.com")
+}
+
+/// A picture as a data URL, or None when it is not from a picture server (picture_host), not an image, or over 256 KB.
 pub fn fetch_picture(url: &str) -> Option<String> {
     use base64::Engine;
     const MAX_BYTES: u64 = 256 * 1024;
+    if !picture_host(url) {
+        return None;
+    }
     let response = AGENT.get(url).call().ok()?;
     let kind = response.header("content-type").unwrap_or_default().split(';').next().unwrap_or_default().trim().to_string();
     if !kind.starts_with("image/") {
