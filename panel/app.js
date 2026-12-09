@@ -1409,12 +1409,13 @@ function settingsWindow(overview) {
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     '</section>' + notice(t.privacyTitle, t.privacy) : signInCard(overview)
+  // Light or dark goes with the skin: the cards show each skin in the theme chosen above them.
+  const theme = '<section class="stack"><div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
+    segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div></section>'
   const content = {
-    general: '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) +
-      '<div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
-      segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div>' + languageSetting() + '</section>',
+    general: '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + languageSetting() + '</section>',
     menubar: menuBarGroup(overview),
-    skin: '<div class="skin-cards wide">' + cards + '</div>',
+    skin: theme + '<div class="skin-cards wide">' + cards + '</div>',
     account: visibility,
     folders: foldersGroup(overview),
   }[section]
