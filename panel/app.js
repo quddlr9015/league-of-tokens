@@ -233,7 +233,7 @@ const tierName = (tier) => (state.prefs.skin === 'classic' ? t.tierNames : t.lev
 
 /** A tier's emblem; null draws the unranked one. */
 /** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
-const SKINS = [['classic', 'Classic'], ['pace', 'Pace'], ['ember', 'Ember'], ['signal', 'Signal']]
+const SKINS = [['classic', 'Classic'], ['pace', 'Pace']]
 const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '/' + id + '.png' : 'skins/' + folder + '/' + id + '.svg')
 
 function emblem(tier, size, className = '') {
@@ -1761,6 +1761,8 @@ if (saved && typeof saved === 'object') Object.assign(state.prefs, saved)
 // Someone who last looked at the countries' board or one country's people, both left out for now, opens on everyone.
 if (state.prefs.scope === 'countries') state.prefs.scope = 'people'
 state.prefs.country = 'all'
+// Ember and Signal were tried and taken out; someone on one of them goes on to Pace, the other new skin.
+if (!SKINS.some(([id]) => id === state.prefs.skin)) state.prefs.skin = 'pace'
 applyTheme()
 applyLanguage()
 render()
