@@ -623,23 +623,42 @@ fn aside_files(modified_after: i64) -> Vec<LogFile> {
     found
 }
 
-/// Claude's Cowork runs Claude Code inside a virtual machine and keeps each session's logs, in Claude Code's
-/// format, under <Claude app data>/local-agent-mode-sessions/<account>/<organization>/<session>/.claude/projects.
-/// The session folder also holds audit.jsonl, a second copy of the same replies, so only the projects folder is read.
-fn cowork_project_dirs() -> Vec<PathBuf> {
-    let app_data = if cfg!(target_os = "macos") {
+/// Where desktop apps keep their data: Application Support (macOS), AppData\Roaming (Windows), ~/.config (Linux).
+fn app_data_dir() -> PathBuf {
+    if cfg!(target_os = "macos") {
         home().join("Library").join("Application Support")
     } else if cfg!(windows) {
         env("APPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Roaming"))
     } else {
         env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"))
-    };
+    }
+}
+
+/// Claude's Cowork runs Claude Code inside a virtual machine and keeps each session's logs, in Claude Code's
+/// format, under <Claude app data>/local-agent-mode-sessions/<account>/<organization>/<session>/.claude/projects.
+/// The session folder also holds audit.jsonl, a second copy of the same replies, so only the projects folder is read.
+fn cowork_project_dirs() -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for account in subfolders(&app_data.join("Claude").join("local-agent-mode-sessions")) {
+    for account in subfolders(&app_data_dir().join("Claude").join("local-agent-mode-sessions")) {
         for organization in subfolders(&account) {
             found.extend(subfolders(&organization).into_iter().map(|session| session.join(".claude").join("projects")));
         }
     }
+    found
+}
+
+/// The homes Orca gives each extra Claude or Codex account it signs in to: <Orca data>/claude-profiles/<id>/home (a
+/// Claude config folder) and <Orca data>/codex-accounts/<id>/home (a Codex home). Its main account uses ~/.claude and
+/// ~/.codex, which its own homes link to; the scan reads each folder once whatever leads to it.
+fn orca_account_homes(accounts_folder: &str) -> Vec<PathBuf> {
+    subfolders(&app_data_dir().join("orca").join(accounts_folder)).into_iter().map(|account| account.join("home")).collect()
+}
+
+/// Folders in the home folder named like ~/.claude-work or ~/.codex-personal, which people make for a second account
+/// and point CLAUDE_CONFIG_DIR or CODEX_HOME at from a shell alias.
+fn account_folders(prefix: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = subfolders(&home()).into_iter().filter(|folder| folder.file_name().is_some_and(|name| name.to_string_lossy().starts_with(prefix))).collect();
+    found.sort();
     found
 }
 
@@ -879,12 +898,13 @@ pub fn scan() -> io::Result<ScanResult> {
     let now = now_ms();
     let since_day = utc_day(now - WINDOW_DAYS * DAY_MS);
     let modified_after = now - (WINDOW_DAYS + 1) * DAY_MS;
-    // Like ccusage, CLAUDE_CONFIG_DIR and CODEX_HOME may list several folders separated by commas, for several accounts.
-    let folders = |name: &str, fallback: PathBuf| -> Vec<PathBuf> {
-        match env(name) {
-            Some(value) => value.split(',').map(str::trim).filter(|folder| !folder.is_empty()).map(PathBuf::from).collect(),
-            None => vec![fallback],
-        }
+    // The default folder, then those CLAUDE_CONFIG_DIR or CODEX_HOME name: like ccusage, a comma-separated list, for
+    // several accounts. The default is read even when the variable moves the tool elsewhere, as another app (the
+    // Codex app, Claude's desktop app) may still write there, and first, so its logs keep the names the ledger knows.
+    let folders = |name: &str, default: PathBuf| -> Vec<PathBuf> {
+        let named = env(name).unwrap_or_default();
+        let listed = named.split(',').map(str::trim).filter(|folder| !folder.is_empty()).map(PathBuf::from);
+        std::iter::once(default).chain(listed).collect()
     };
     let mut roots: Vec<(&'static str, PathBuf)> = Vec::new();
     for claude_home in folders("CLAUDE_CONFIG_DIR", home().join(".claude")) {
@@ -892,11 +912,18 @@ pub fn scan() -> io::Result<ScanResult> {
     }
     let config_home = env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
     roots.push(("claude", config_home.join("claude").join("projects")));
+    for claude_home in [account_folders(".claude-"), orca_account_homes("claude-profiles")].concat() {
+        roots.push(("claude", claude_home.join("projects")));
+    }
     roots.extend(cowork_project_dirs().into_iter().map(|dir| ("claude", dir)));
-    for codex_home in folders("CODEX_HOME", home().join(".codex")) {
+    let codex_homes = [folders("CODEX_HOME", home().join(".codex")), account_folders(".codex-"), orca_account_homes("codex-accounts")].concat();
+    for codex_home in codex_homes {
         roots.push(("codex", codex_home.join("sessions")));
         roots.push(("codex", codex_home.join("archived_sessions")));
     }
+    // A folder reached twice, through a link or a variable naming the default, is read once, under its first name.
+    let mut seen_roots = HashSet::new();
+    roots.retain(|(_, root)| root.is_dir() && seen_roots.insert(fs::canonicalize(root).unwrap_or_else(|_| root.clone())));
 
     let mut files = Vec::new();
     for (provider, root) in &roots {

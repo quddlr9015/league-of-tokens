@@ -17,6 +17,7 @@ AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the s
 A [Tauri](https://tauri.app) app in Rust, showing the panel in the system's web view (WebKit on macOS and Linux, WebView2 on Windows).
 
 - `engine/` reads the AI tools' logs (Claude Code and Cowork, Codex, OpenCode, Gemini CLI, Qwen Code and Aside) and git history, totals them per UTC day (`scan.rs`) and prices them with the server's table (`pricing.rs`). `cargo run --release --bin lot-scan` prints one scan as JSON.
+  Claude Code is read from `~/.claude`, the folders `CLAUDE_CONFIG_DIR` names, `~/.claude-*` and Orca's extra Claude accounts; Codex from `~/.codex`, the folders `CODEX_HOME` names, `~/.codex-*` and Orca's extra Codex accounts. A folder reached by more than one of these, as Orca's main account is through a link to `~/.codex`, is read once. Herdr runs Claude Code and Codex with their usual folders.
 - `src-tauri/` is the app: the tray and the window (`main.rs`), and the worker (`worker.rs`), which scans, uploads day totals to the ranking server, keeps the menu bar text current and answers the panel. Each scan runs in a short-lived copy of the app (`--scan`), so the memory it needs is given back when it ends. Settings are a JSON file in the app's data folder; the session is in the system's key store.
 - `panel/` is the window's page, from the Orca plugin. `npm run build` copies it to `build/panel` with `app/bridge.js`, which gives it the `orca` object it was written against, and `app/theme.css`, Orca's theme variables in light and dark.
 
