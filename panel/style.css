@@ -584,3 +584,12 @@ img.avatar { object-fit: cover; background: var(--card); }
 
 /* A login the server says is free, under the field while it is typed. */
 .ok-text { color: var(--tier-emerald); }
+
+/* Your place, one line above the board. */
+main > section.me-bar { padding: 8px 12px; }
+.me.compact { gap: 8px; }
+.me-place { font-size: 20px; font-weight: 800; line-height: 1; }
+.me-of { color: var(--muted-fg); font-size: 12px; white-space: nowrap; }
+.me-chase { flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-chase .lead { color: var(--accent-text); font-weight: 700; }
+.me.compact .jump { margin-top: 0; white-space: nowrap; }

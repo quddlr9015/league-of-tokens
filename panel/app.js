@@ -494,33 +494,20 @@ function periodLabel(board) {
   return shortDay(board.periodFrom) + ' – ' + shortDay(board.periodTo)
 }
 
+/**
+ * Your place on the board shown, in one line above it: the place, how many are ranked, and how far the next one up
+ * is (or that you lead). Your name and usage are on your row, which the line takes you to.
+ */
 function meCard(overview, board) {
   const mine = board.mine
-  const login = overview.account.login
-  let detail = t.noUsageThisPeriod
-  let gap = ''
-  // Usage can be unranked, as on a country's board for someone not showing their flag.
-  if (mine && mine.tokens > 0) detail = t.tokensUnit(tokens(mine.tokens)) + ', ' + money(mine.cost)
-  if (mine && mine.rank) {
-    // The people just above and below on the board shown, as far as its top 100 reach.
-    const difference = (value) => t.tokensUnit(tokens(value))
-    const amount = (entry) => entry.tokens
-    const above = board.entries.find((entry) => entry.rank === mine.rank - 1)
-    const below = board.entries.find((entry) => entry.rank === mine.rank + 1)
-    const lines = []
-    if (mine.rank === 1) lines.push('<span style="color:var(--accent)">' + t.leading + '</span>')
-    else if (above) lines.push(t.toPass(esc(above.login), difference(Math.max(0, amount(above) - amount(mine)))))
-    if (below) lines.push('<span class="muted">' + t.aheadOf(esc(below.login), difference(Math.max(0, amount(mine) - amount(below)))) + '</span>')
-    gap = lines.map((line) => '<div class="gap num">' + line + '</div>').join('')
-  }
-  const place = mine && mine.rank
-    ? '<div class="big num">#' + mine.rank + '</div><div class="of">' + t.of(count(board.participants)) + '</div><div class="jump">' + t.jumpToMe + ' ' + icon('down', 12) + '</div>'
-    : '<div class="of">' + t.unranked + '</div>'
-  const ownFlag = overview.account.showFlag && overview.account.shareCountry ? loginFlag(overview.account.country) : ''
-  // With a place on the board, the card takes you to your row.
-  const jump = mine && mine.rank ? ' data-action="jump-me" role="button" tabindex="0"' : ''
-  return '<div class="me"' + jump + '>' + avatar(login, 40, overview.account.avatarUrl) + '<div class="who"><div class="login">' + esc(login) + ownFlag + '</div><div class="detail num">' + detail + '</div>' + gap + '</div>' +
-    '<div class="place">' + place + '</div></div>'
+  if (!mine || !mine.rank) return '<div class="me compact"><span class="muted small">' + (mine && mine.tokens > 0 ? t.unranked : t.noUsageThisPeriod) + '</span></div>'
+  const above = board.entries.find((entry) => entry.rank === mine.rank - 1)
+  const chase = mine.rank === 1
+    ? '<span class="lead">' + t.leading + '</span>'
+    : above ? t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - mine.tokens)))) : ''
+  return '<div class="me compact" data-action="jump-me" role="button" tabindex="0"><span class="me-place num">#' + mine.rank + '</span>' +
+    '<span class="me-of">' + t.of(count(board.participants)) + '</span><span class="me-chase num">' + chase + '</span>' +
+    '<span class="jump">' + t.jumpToMe + ' ' + icon('down', 12) + '</span></div>'
 }
 
 /** First, second and third place: a gold, silver or bronze trophy with the place written large on its cup. */
@@ -677,7 +664,7 @@ function rankingTab(overview) {
   const { board, prefs } = state
   const parts = ['<div class="scope">' + scope + '</div>']
   if (!overview.account) parts.push(signInCard(overview))
-  else if (board) parts.push('<section>' + meCard(overview, board) + '</section>')
+  else if (board) parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
 
   // Countries come with the board; a saved country with no one on this board still shows as chosen.
   const boardCountries = board?.countries ?? []
@@ -706,12 +693,14 @@ function familyDropdown() {
 function boardSection(board, filters, note) {
   const { prefs } = state
   const atCurrent = !board || board.periodTo >= todayUtc()
+  // The period's buttons share a line with the period shown, so the board starts higher.
   const boardParts = ['<div class="controls"><div class="filters">' + filters + '</div>' +
-    '<div class="line">' + segmented('period', [['day', t.day], ['week', t.week], ['month', t.month]], prefs.period) + '</div>' +
     '<div class="line"><div class="period"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (board ? '' : ' disabled') + '>' + icon('left', 15) + '</button>' +
     '<span class="label">' + (board ? periodLabel(board) : '…') + '</span>' +
     '<button class="icon-button" data-action="next" aria-label="' + t.next + '"' + (atCurrent ? ' disabled' : '') + '>' + icon('right', 15) + '</button>' +
-    (board ? '<span class="count num">' + t.ranked(count(board.participants)) + '</span>' : '') + '</div></div>' + note + '</div>']
+    // With a place on the board, the line above says how many are ranked.
+    (board && !board.mine?.rank ? '<span class="count num">' + t.ranked(count(board.participants)) + '</span>' : '') + '</div>' +
+    segmented('period', [['day', t.day], ['week', t.week], ['month', t.month]], prefs.period) + '</div>' + note + '</div>']
 
   if (board) {
     const me = state.overview.account?.login
