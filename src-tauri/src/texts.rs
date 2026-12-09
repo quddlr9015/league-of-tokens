@@ -21,6 +21,8 @@ pub struct Texts {
     pub minutes: &'static str,
     /// Between days and hours, or hours and minutes.
     pub unit_gap: &'static str,
+    /// A notification when a subscription's limit passes 80% or 95%.
+    pub limit_alert: &'static str,
 }
 
 const LANGUAGES: [(&str, Texts); 8] = [
@@ -44,6 +46,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n}h",
         minutes: "{n}m",
         unit_gap: " ",
+        limit_alert: "{name}: {percent}% of the limit used",
     }),
     ("ko", Texts {
         today: "오늘 {tokens} 토큰, 추정 {cost}",
@@ -65,6 +68,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n}시간",
         minutes: "{n}분",
         unit_gap: " ",
+        limit_alert: "{name} 한도 {percent}% 사용",
     }),
     ("ja", Texts {
         today: "今日 {tokens} トークン、推定 {cost}",
@@ -86,6 +90,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n}時間",
         minutes: "{n}分",
         unit_gap: "",
+        limit_alert: "{name} の上限を {percent}% 使用",
     }),
     ("zh-Hans", Texts {
         today: "今天 {tokens} tokens，约 {cost}",
@@ -107,6 +112,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n}小时",
         minutes: "{n}分钟",
         unit_gap: "",
+        limit_alert: "{name} 额度已用 {percent}%",
     }),
     ("zh-Hant", Texts {
         today: "今天 {tokens} tokens，約 {cost}",
@@ -128,6 +134,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n}小時",
         minutes: "{n}分鐘",
         unit_gap: "",
+        limit_alert: "{name} 額度已用 {percent}%",
     }),
     ("es", Texts {
         today: "Hoy {tokens} tokens, {cost} estimados",
@@ -149,6 +156,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n} h",
         minutes: "{n} min",
         unit_gap: " ",
+        limit_alert: "{name}: {percent}% del límite usado",
     }),
     ("fr", Texts {
         today: "Aujourd'hui {tokens} tokens, {cost} estimés",
@@ -170,6 +178,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n} h",
         minutes: "{n} min",
         unit_gap: " ",
+        limit_alert: "{name} : {percent} % de la limite utilisée",
     }),
     ("de", Texts {
         today: "Heute {tokens} Tokens, {cost} geschätzt",
@@ -191,6 +200,7 @@ const LANGUAGES: [(&str, Texts); 8] = [
         hours: "{n} Std.",
         minutes: "{n} Min.",
         unit_gap: " ",
+        limit_alert: "{name}: {percent} % des Limits verbraucht",
     }),
 ];
 

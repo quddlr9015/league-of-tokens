@@ -445,11 +445,18 @@ function windowLabel(window) {
 const fullest = (service) => service.windows.reduce((top, window) => (window.used > top.used ? window : top))
 
 /** "96% 3d 15h", as a service shows in the menu bar; without the time when that is turned off or the window has not started. */
+/** A subscription's menu bar text as the worker writes it (update_status): used or left, then the time to the reset; a bar has no number and the logo alone no text. */
 function menuBarText(service, settings) {
   const top = fullest(service)
   const left = settings.resets && top.resetsAt ? ' ' + timeLeft(top.resetsAt - Date.now()) : ''
-  return Math.round(top.used) + '%' + left
+  if (settings.display === 'icon') return ''
+  if (settings.display === 'bar') return left.trim()
+  return Math.round(settings.value === 'left' ? 100 - top.used : top.used) + '%' + left
 }
+
+/** Logo sizes in the menu bar, in points, as the worker's pictures (main.rs tray_logo). */
+const MENU_BAR_LOGO = { small: 12, medium: 14, large: 18 }
+const WARN_PERCENT = 90
 
 /**
  * Each subscription the person has here: its plan, when its fullest limit resets, and a bar per limit, gold from 70% and
@@ -1174,8 +1181,16 @@ function menuBarGroup(overview) {
     line(t.menuBarToday, segmented('menubar-today', [['off', t.menuBarOff], ['cost', t.menuBarCost], ['tokens', t.menuBarTokens]], settings.today)) +
     line(t.menuBarRank, switchFor('rank', t.menuBarRank, settings.rank))
   // The preview follows the worker's update_status: with no limits at all the bar keeps today's usage and the rank.
-  const shown = SERVICES.filter(([id]) => settings[id] && found(id))
-    .map(([id, , logoId]) => '<span class="mb-item">' + logo(logoId, 14) + esc(menuBarText(found(id), settings)) + '</span>')
+  const size = MENU_BAR_LOGO[settings.logoSize]
+  const shown = settings.order.map((id) => SERVICES.find(([known]) => known === id))
+    .filter(([id]) => settings[id] && found(id) && fullest(found(id)).used >= settings.minimum)
+    .map(([id, , logoId]) => {
+      const used = fullest(found(id)).used
+      const hot = settings.warn && used >= WARN_PERCENT
+      const style = hot ? ' hot' : settings.logoStyle === 'mono' ? ' mono' : ''
+      const bar = settings.display === 'bar' ? '<span class="mb-bar' + (hot ? ' hot' : '') + '"><i style="width:' + used + '%"></i></span>' : ''
+      return '<span class="mb-item' + style + '">' + logo(logoId, size) + bar + esc(menuBarText(found(id), settings)) + '</span>'
+    })
   const parts = []
   const todayText = { cost: '$' + overview.today.cost.toFixed(2), tokens: tokens(overview.today.tokens) }
   if (overview.limits.length === 0) parts.push(tokens(overview.today.tokens), todayText.cost)
@@ -1183,8 +1198,26 @@ function menuBarGroup(overview) {
   if (overview.weekRank && (overview.limits.length === 0 || settings.rank)) parts.push('#' + overview.weekRank)
   // The services' items sit left of the app's (set_tray_status in main.rs).
   const preview = '<div class="menubar-preview">' + shown.join('') + '<span class="mb-item"><img src="logo.png" alt="">' + esc(parts.join(' · ')) + '</span></div>'
+  const choose = (name, options) => segmented('menubar-choice', options.map(([value, label]) => [name + ':' + value, label]), name + ':' + settings[name])
+  const look = line(t.mbLogoStyle, choose('logoStyle', [['color', t.mbColor], ['mono', t.mbMono]])) +
+    line(t.mbLogoSize, choose('logoSize', [['small', t.mbSmall], ['medium', t.mbMedium], ['large', t.mbLarge]])) +
+    line(t.mbDisplay, choose('display', [['number', t.mbNumber], ['bar', t.mbBar], ['icon', t.mbIcon]])) +
+    line(t.mbValue, choose('value', [['used', t.mbUsed], ['left', t.mbLeft]]))
+  // The services in their menu bar order, each with arrows to move it.
+  const order = '<div class="mb-order">' + settings.order.map((id, index) => {
+    const [, name, logoId] = SERVICES.find(([known]) => known === id)
+    const move = (to, iconName, label, off) => '<button class="icon-button" data-action="menubar-move" data-value="' + id + ':' + to + '" aria-label="' + label + '"' + (off ? ' disabled' : '') + '>' + icon(iconName, 13) + '</button>'
+    return '<span class="mb-chip">' + move(index - 1, 'left', t.previous, index === 0) + logo(logoId, 14) + name + move(index + 1, 'right', t.next, index === settings.order.length - 1) + '</span>'
+  }).join('') + '</div>'
+  const minimum = '<div class="setting"><div class="text"><div class="title">' + t.mbMinimum + '</div><div class="detail">' + t.mbMinimumDetail + '</div></div>' +
+    segmented('menubar-minimum', [['0', t.mbAlways], ['50', '50%'], ['80', '80%']], String(settings.minimum)) + '</div>'
+  const alerts = setting('menubar-toggle', t.mbWarn, t.mbWarnDetail, settings.warn, false, 'warn') +
+    setting('menubar-toggle', t.mbLimitAlerts, t.mbLimitAlertsDetail, settings.limitAlerts, false, 'limitAlerts')
   return groupTitle(t.groupMenuBar) + '<section class="stack menubar-group">' + preview + '<div class="muted small">' + t.menuBarDetail + '</div>' +
-    '<div class="mb-section">' + t.limitsTitle + '</div>' + services + '<div class="mb-section">' + t.menuBarExtras + '</div>' + extras + '</section>'
+    '<div class="mb-section">' + t.mbLook + '</div>' + look +
+    '<div class="mb-section">' + t.limitsTitle + '</div>' + services + line(t.mbOrder, order) + minimum +
+    '<div class="mb-section">' + t.menuBarExtras + '</div>' + extras +
+    '<div class="mb-section">' + t.mbAlertsTitle + '</div>' + alerts + '</section>'
 }
 
 function settingsTab(overview) {
@@ -1759,6 +1792,17 @@ const ACTIONS = {
   'toggle-alerts': () => run('alerts.set', { on: !state.overview.alerts }),
   'menubar-toggle': (name) => run('menubar.set', { [name]: !state.overview.menuBar[name] }),
   'menubar-today': (shown) => run('menubar.set', { today: shown }),
+  'menubar-choice': (picked) => {
+    const [name, value] = picked.split(':')
+    return run('menubar.set', { [name]: value })
+  },
+  'menubar-minimum': (value) => run('menubar.set', { minimum: Number(value) }),
+  'menubar-move': (picked) => {
+    const [id, to] = picked.split(':')
+    const order = state.overview.menuBar.order.filter((known) => known !== id)
+    order.splice(Number(to), 0, id)
+    return run('menubar.set', { order })
+  },
   'folder-add': () => changeFolders('folders.add'),
   'folder-remove': (value) => changeFolders('folders.remove', { path: value }),
   'avatar-choice': (value) => {

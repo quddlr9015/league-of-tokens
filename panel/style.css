@@ -646,3 +646,16 @@ footer .button.small { height: 24px; padding: 0 10px; font-size: 12px; flex: non
 .skin-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 html:not(.dark):not([data-theme="dark"]) .skin-card .for-dark, html[data-theme="light"] .skin-card .for-dark { display: none; }
 html.dark:not([data-theme="light"]) .skin-card .for-light, html[data-theme="dark"] .skin-card .for-light { display: none; }
+
+/* The menu bar preview follows the chosen logos: one colour in the text colour, red past the warning, with a bar. */
+.mb-item.mono .logo svg *, .mb-item.hot .logo svg * { fill: currentColor; stroke: none; }
+.mb-item.mono .logo svg [fill="none"] { fill: none; }
+.mb-item.hot { color: #FF453A; }
+.mb-bar { position: relative; width: 22px; height: 4px; border-radius: 2px; background: rgb(128 128 128 / 0.43); overflow: hidden; }
+.mb-bar i { position: absolute; inset: 0 auto 0 0; background: #5B8DEF; }
+.mb-item.mono .mb-bar i { background: currentColor; }
+.mb-bar.hot i { background: #FF453A; }
+.mb-order { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.mb-chip { display: inline-flex; align-items: center; gap: 3px; padding: 0 2px 0 0; border-radius: 7px; background: var(--card); font-size: 12px; font-weight: 600; }
+.mb-chip .icon-button { width: 18px; height: 22px; }
+.mb-chip .logo { margin-right: 2px; }
