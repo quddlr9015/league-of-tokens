@@ -219,9 +219,11 @@ const TIERS = [
 /**
  * The new skins keep the same ten tiers underneath but show them as fewer levels, each starting at a tier:
  * Pace as five runners from Warm-up to Ultrarunner (two tiers each; small, a level is five bars filled up to it),
- * the whale skins as six sea creatures from Shrimp to Blue whale. Each level has its own picture and colour (--level-<n>).
+ * the whale skins as seven sea creatures from Plankton to Blue whale (Iron and Bronze are Plankton, as is no usage yet;
+ * then Silver, Gold, Platinum and Emerald, Diamond, Master and Grandmaster, Challenger). Each level has its own picture
+ * and colour (--level-<n>).
  */
-const LEVEL_STARTS = { pace: [0, 2, 4, 6, 8], 'whale-doodle': [0, 2, 4, 6, 7, 9], 'whale-sticker': [0, 2, 4, 6, 7, 9] }
+const LEVEL_STARTS = { pace: [0, 2, 4, 6, 8], 'whale-doodle': [0, 2, 3, 4, 6, 7, 9], 'whale-sticker': [0, 2, 3, 4, 6, 7, 9] }
 const pace = () => state.prefs.skin === 'pace'
 const whale = () => state.prefs.skin.startsWith('whale')
 const levels = () => LEVEL_STARTS[state.prefs.skin] ?? null
@@ -351,7 +353,7 @@ function tierTable() {
   const rule = (tier) => {
     if (!season?.thresholds) return t.topShare(Math.round(TIERS[tier].top * 100))
     // Classic names Diamond as the floor of the top tiers; Pace's levels have no Diamond to name.
-    if (tier > DIAMOND) return (pace() ? t.topShare : t.tierTopRule)(Math.round(TIERS[tier].top * 100))
+    if (tier > DIAMOND) return (levels() ? t.topShare : t.tierTopRule)(Math.round(TIERS[tier].top * 100))
     return tier === 0 ? t.tierIronRule : t.tierAtLeast(tokens(season.thresholds[tier]))
   }
   // A level's rule is its first tier's.
@@ -524,7 +526,8 @@ function seaToday(overview) {
   const tier = account ? tierFor(account.login) : null
   const level = tier === null ? 0 : paceLevel(tier)
   const picture = (step) => 'skins/' + state.prefs.skin + '/' + step + '.png'
-  const next = tier === null ? TIERS.length : nextLevel(tier)
+  // No usage yet is Plankton too, on its way to Shrimp.
+  const next = tier === null ? levels()[1] : nextLevel(tier)
   let goal = ''
   if (season?.thresholds && next <= DIAMOND && season.mine) goal = t.seaToNext(tierName(next), tokens(Math.max(0, season.thresholds[next] - season.mine.tokens)))
   const breath = overview.limits.map((service) => ({ service, top: fullest(service) })).sort((a, b) => b.top.used - a.top.used)
@@ -533,9 +536,10 @@ function seaToday(overview) {
   const say = tight ? t.seaBreath(nameOf(tight.service)) : overview.today.tokens > 0 ? t.seaAte(tokens(overview.today.tokens)) : t.seaHungry
   const bubbles = [[14, 0], [32, 1.3], [58, 2.1], [76, 0.6], [62, 3.1]].map(([left, delay]) =>
     '<i class="bubble" style="left:' + left + '%;animation-delay:' + delay + 's"></i>').join('')
-  const depth = [5, 30, 120, 350, 900, 2000][level]
-  const me = account ? '<button class="sea-who" data-action="account-panel" title="' + esc(t.accountSettings) + '">' + avatar(account.login, 22, account.avatarUrl) +
-    '<span>' + esc(account.login) + '</span><em>' + esc(tier === null ? '' : tierName(tier)) + '</em></button>' : ''
+  const depth = [1, 5, 30, 120, 350, 900, 2000][level]
+  // Your picture opens the account window; your level opens the levels and what each takes.
+  const me = account ? '<div class="sea-who"><button data-action="account-panel" title="' + esc(t.accountSettings) + '">' + avatar(account.login, 22, account.avatarUrl) +
+    '<span>' + esc(account.login) + '</span></button><button data-action="tier-table"><em>' + esc(tierName(tier ?? 0)) + ' ›</em></button></div>' : ''
   const sea = '<section class="sea-full"><div class="sea-water">' + bubbles + me +
     '<div class="sea-depth"><span>0m</span><span class="here">-' + depth + 'm</span></div>' +
     '<img class="sea-food" src="' + picture(0) + '" alt=""><img class="sea-food two" src="' + picture(0) + '" alt="">' +
@@ -1353,7 +1357,7 @@ function render() {
   const focused = document.activeElement?.id ? document.activeElement : null
   const caret = focused && [focused.selectionStart, focused.selectionEnd]
   app.innerHTML =
-    '<header><div class="brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/5.png" alt="">' + t.whaleBrand : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') +
+    '<header><div class="brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') +
     (overview.weekRank ? '<span class="rank-pill num">' + t.weekRank(overview.weekRank) + '</span>' : '') +
     '<button class="site-link" data-action="open-website" title="' + SITE_URL + '">' + icon('globe', 13) + t.website + '</button>' +
     (desktopApp ? '<button class="icon-button header-gear" data-action="open-settings" title="' + t.tabSettings + '" aria-label="' + t.tabSettings + '">' + icon('settings', 16) + '</button>' : '') + '</div>' +

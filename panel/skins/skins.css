@@ -273,3 +273,7 @@ html[data-skin^="whale"] .brand-logo.whale { width: 30px; height: 30px; object-f
 @keyframes sea-rise { from { transform: translateY(0); opacity: 0.9; } to { transform: translateY(-190px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sea-me, .sea-food, .bubble { animation: none; } }
 html[data-skin^="whale"].dark:not([data-theme="light"]) .sea-who, html[data-skin^="whale"][data-theme="dark"] .sea-who { color: #fff; }
+/* Seven levels: Plankton to Blue whale. */
+html[data-skin^="whale"] { --level-0: #9FD8A0; --level-1: #FF9A85; --level-2: #7FB2E5; --level-3: #6FC3FF; --level-4: #C9D3DD; --level-5: #7AA7E8; --level-6: #4F8DFF; }
+html[data-skin^="whale"]:not(.dark):not([data-theme="dark"]), html[data-skin^="whale"][data-theme="light"] { --level-0: #3E8F4A; --level-1: #E06A55; --level-2: #4A7FB5; --level-3: #2E8FD6; --level-4: #4A5866; --level-5: #3D6FB8; --level-6: #2563EB; }
+.sea-who button { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
