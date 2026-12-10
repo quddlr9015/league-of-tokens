@@ -1503,8 +1503,8 @@ function settingsWindow(overview) {
   }
   const nav = sections.map(([id, name], index) => '<button type="button" class="win-nav" data-action="window-section" data-value="' + id + '" aria-current="' + (id === section) + '">' +
     navIcon(id, name, index) + t.winSections[id] + '</button>').join('')
-  // Every skin in light and in dark, side by side: a card sets both. Following the system keeps the skin and lets
-  // the system pick light or dark; the card marked is the one showing now.
+  // Every skin in light and in dark, side by side: a card sets both. Someone still following the system from before
+  // keeps it until they pick a card; the card marked is the one showing now.
   const dark = state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && document.documentElement.classList.contains('dark'))
   const cards = SKINS.map(([id, name]) => '<div class="skin-pair"><div class="skin-pair-name"><b>' + name + '</b><small>' + t.skinNotes[id] + '</small></div>' +
     [['light', t.themeLight], ['dark', t.themeDark]].map(([mode, label]) =>
@@ -1515,11 +1515,10 @@ function settingsWindow(overview) {
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     '</section>' + notice(t.privacyTitle, t.privacy) : signInCard(overview)
-  const followSystem = '<section class="stack">' + setting('theme-follow', t.themeFollow, t.themeFollowDetail, state.prefs.theme === 'system') + '</section>'
   const content = {
     general: '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + languageSetting() + '</section>',
     menubar: menuBarGroup(overview),
-    skin: '<div class="skin-pairs">' + cards + '</div>' + followSystem,
+    skin: '<div class="skin-pairs">' + cards + '</div>',
     account: visibility,
     folders: foldersGroup(overview),
   }[section]
@@ -1907,12 +1906,7 @@ const ACTIONS = {
     state.prefs.theme = mode
     ACTIONS.skin(skin)
   },
-  'theme-follow': () => {
-    const dark = document.documentElement.classList.contains('dark')
-    state.prefs.theme = state.prefs.theme === 'system' ? (dark ? 'dark' : 'light') : 'system'
-    applyTheme()
-    choose({})
-  },
+
   skin: (value) => {
     state.prefs.skin = value
     applyTheme()
