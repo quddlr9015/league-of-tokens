@@ -580,9 +580,7 @@ function seaToday(overview) {
   let goal = ''
   if (season?.thresholds && next <= DIAMOND && season.mine) goal = t.seaToNext(tierName(next), tokens(Math.max(0, season.thresholds[next] - season.mine.tokens)))
   const breath = overview.limits.map((service) => ({ service, top: fullest(service) })).sort((a, b) => b.top.used - a.top.used)
-  const tight = breath.find(({ top }) => top.used >= 90)
   const nameOf = (service) => SERVICES.find(([id]) => id === service.service)[1]
-  const say = tight ? t.seaBreath(nameOf(tight.service)) : overview.today.tokens > 0 ? t.seaAte(tokens(overview.today.tokens)) : t.seaHungry
   const bubbles = [[14, 0], [32, 1.3], [58, 2.1], [76, 0.6], [62, 3.1]].map(([left, delay]) =>
     '<i class="bubble" style="left:' + left + '%;animation-delay:' + delay + 's"></i>').join('')
   const depth = [1, 5, 30, 120, 350, 900, 2000][level]
@@ -592,7 +590,6 @@ function seaToday(overview) {
   const sea = '<section class="sea-full"><div class="sea-water">' + bubbles + me +
     '<div class="sea-depth"><span>0m</span><span class="here">-' + depth + 'm</span></div>' +
     '<img class="sea-food" src="' + picture(0) + '" alt=""><img class="sea-food two" src="' + picture(0) + '" alt="">' +
-    '<div class="sea-say">' + say + (goal && !tight ? '<br>' + goal : '') + '</div>' +
     '<img class="sea-me" src="' + picture(level) + '" alt=""><div class="sea-floor"></div></div></section>'
   const change = next < TIERS.length
     ? '<div class="sea-next"><small>' + t.seaNext + '</small><span><img src="' + picture(level) + '" alt="">→<img src="' + picture(level + 1) + '" alt=""></span>' + (goal ? '<small>' + goal + '</small>' : '') + '</div>'
