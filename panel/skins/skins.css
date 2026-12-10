@@ -188,15 +188,6 @@ html[data-skin="pace"] .thead, .trow.lane { grid-template-columns: 34px 1fr 108p
 /* Pace's five levels, grey to lime. */
 html[data-skin="pace"] { --level-0: #9AA0AA; --level-1: #C7EE85; --level-2: #A3E635; --level-3: #B8F34A; --level-4: #D4FF6E; }
 html[data-skin="pace"]:not(.dark):not([data-theme="dark"]), html[data-skin="pace"][data-theme="light"] { --level-0: #5E6470; --level-1: #4E8A12; --level-2: #3B8C00; --level-3: #2E6E00; --level-4: #1F5200; }
-/* Pace's level, small: five bars rising, filled up to the level in its colour. */
-.level-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; margin-right: 4px; vertical-align: -1px; }
-.level-bars i { width: 3px; border-radius: 1px; background: var(--track); }
-.level-bars i:nth-child(1) { height: 4px; }
-.level-bars i:nth-child(2) { height: 5.75px; }
-.level-bars i:nth-child(3) { height: 7.5px; }
-.level-bars i:nth-child(4) { height: 9.25px; }
-.level-bars i:nth-child(5) { height: 11px; }
-.level-bars i.on { background: var(--level); }
 html[data-skin="pace"] .tier-row .emblem, html[data-skin="pace"] .profile .emblem.ghost { border-radius: 22%; }
 /* Whale skins: a light, playful sea. Ocean blue, round corners, the level's creature as its mark; the two differ in line. */
 html[data-skin^="whale"] {
@@ -456,3 +447,5 @@ html:not([data-skin]) .today-hero .big, html:not([data-skin]) .streak-count { co
 /* Pace: its name as a wordmark where the app's logo would be. */
 .brand-pace { font-family: var(--display); font-weight: 700; font-style: italic; text-transform: uppercase; letter-spacing: -0.02em; font-size: 22px; line-height: 1; }
 .brand-pace i { color: var(--accent-text); font-style: italic; }
+/* Pace: the level badge, small next to a name. */
+html[data-skin="pace"] .tier-label .emblem { width: 18px; height: 18px; border-radius: 4px; }

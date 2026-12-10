@@ -260,11 +260,6 @@ const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '
 
 function emblem(tier, size, className = '') {
   const id = tier === null ? 'iron' : TIERS[tier].id
-  if (pace() && size <= 20) {
-    const level = tier === null ? -1 : paceLevel(tier)
-    return '<span class="level-bars' + (className ? ' ' + className : '') + '" style="--level:var(--level-' + Math.max(0, level) + ')" aria-hidden="true">' +
-      [0, 1, 2, 3, 4].map((step) => '<i' + (step <= level ? ' class="on"' : '') + '></i>').join('') + '</span>'
-  }
   // The whale skins draw each level's creature; small, it stands in for the tier's mark.
   const folder = whale() ? 'skins/' + state.prefs.skin + '/' : 'skins/levels/'
   const src = levels() ? folder + (tier === null ? 0 : paceLevel(tier)) + '.png' : skinPicture('tiers', id)
