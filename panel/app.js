@@ -563,7 +563,7 @@ function seaToday(overview) {
 function activityTab(overview) {
   // The whale skins keep a dive log.
   if (whale()) return seaActivity(overview)
-  return (state.prefs.skin === 'pace' ? recordsCard(overview) : '') + chartCard(overview) + modelsCard(overview, 5)
+  return (state.prefs.skin === 'pace' ? recordsCard(overview) : '') + chartCard(overview) + modelsCard(overview, 5) + skillsCard(overview)
 }
 
 /**
@@ -1578,7 +1578,7 @@ function seaActivity(overview) {
       '<div class="tank-bar"><i style="width:' + share + '%;background:' + familyColor(model.family) + '"></i></div><span class="num">' + tokens(model.tokens) + '</span><small class="num">' + Math.round(share) + '%</small></div>'
   }).join('')
   const menuCard = '<section class="sea-card"><h3>' + t.seaMenu + '</h3>' + (menu || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
-  return gauges + chart + records + menuCard
+  return gauges + chart + records + menuCard + skillsCard(overview)
 }
 
 
@@ -1648,6 +1648,20 @@ function openMenuWhereItFits() {
   menu.classList.toggle('up', up)
   menu.style.maxHeight = Math.min(260, up ? above : below) + 'px'
 }
+
+/** The skills used most in the last 30 days, with how many times (Codex: in how many conversations). Read on this computer only. */
+function skillsCard(overview) {
+  const skills = overview.topSkills ?? []
+  const most = Math.max(1, ...skills.map((skill) => skill.count))
+  const rows = skills.map((skill, index) => '<div class="skill-row"><span class="skill-place num">' + (index + 1) + '</span>' +
+    '<strong title="' + esc(skill.name) + '">' + esc(skill.name) + '</strong><div class="meter"><span style="width:' + (skill.count / most) * 100 + '%"></span></div>' +
+    '<span class="num">' + t.skillTimes(count(skill.count)) + '</span></div>').join('')
+  const card = whale() ? 'sea-card' : 'card'
+  const title = whale() ? '<h3>' + t.skillsTitle + '</h3>' : '<h2>' + t.skillsTitle + '</h2>'
+  return '<section class="' + card + ' skills-card">' + title + (rows || '<div class="empty-text small">' + t.skillsNone + '</div>') +
+    '<p class="skills-note">' + t.skillsNote + '</p></section>'
+}
+
 
 // ---- Talking to the worker ----
 

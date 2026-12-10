@@ -44,6 +44,9 @@ struct Ledger {
     /// Shared git directories of those repositories.
     #[serde(default)]
     repos: Vec<String>,
+    /// Skills used, by a key that counts each use once: (day, skill name). Kept on this computer; never uploaded.
+    #[serde(default)]
+    skills: HashMap<String, (String, String)>,
     /// How the rows' days are counted; a ledger counted another way is read again from the start.
     #[serde(default)]
     days: String,
@@ -75,6 +78,9 @@ impl UsageRow {
 pub struct DayTotals {
     pub usage: Vec<UsageRow>,
     pub commits: Vec<String>,
+    /// How many times each skill was used that day. For the app's own view only: uploads send usage and commits.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skills: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -118,6 +124,7 @@ struct FileRead {
     rows: Vec<(String, LedgerRow)>,
     cwds: Vec<String>,
     codex_state: Option<(String, String, String)>,
+    skills: Vec<(String, (String, String))>,
 }
 
 static SCANNING: Mutex<()> = Mutex::new(());
@@ -125,6 +132,8 @@ static PATH_DAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[/\\](\d{4})[/\
 static GEMINI_SESSION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"session-(.+)\.jsonl?$").unwrap());
 static GEMINI_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^session-.*\.jsonl?$").unwrap());
 static GIT_POINTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^gitdir: (.+)$").unwrap());
+/// A skill's instructions being read: .../skills/<name>/SKILL.md, which is how Codex uses a skill.
+static SKILL_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"skills/([A-Za-z0-9_.:-]+)/SKILL\.md").unwrap());
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
@@ -260,6 +269,14 @@ fn read_claude_line(line: &str, found: &mut FileRead) {
     if !is_day(&day) {
         return;
     }
+    // Claude Code calls a skill with its Skill tool; each call has its own id.
+    for part in message["content"].as_array().into_iter().flatten() {
+        if part["type"] == "tool_use" && part["name"] == "Skill" {
+            if let (Some(id), Some(skill)) = (part["id"].as_str(), part["input"]["skill"].as_str()) {
+                found.skills.push((format!("s|c|{id}"), (day.clone(), skill.to_string())));
+            }
+        }
+    }
     if let Some(cwd) = entry["cwd"].as_str() {
         found.cwds.push(cwd.to_string());
     }
@@ -289,6 +306,23 @@ fn read_codex_line(line: &str, state: &mut CodexState, found: &mut FileRead) {
     let is_meta = line.contains("\"session_meta\"");
     let is_context = line.contains("\"turn_context\"");
     let is_count = line.contains("\"token_count\"");
+    // A tool call that reads a skill's SKILL.md: counted once per conversation and day, however often it is read.
+    // Only the call itself counts; the instructions listing every skill name the files too, but are no use.
+    let is_call = line.contains("\"type\":\"custom_tool_call\"") || line.contains("\"type\":\"function_call\"");
+    if is_call && line.contains("SKILL.md") {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else { return };
+        let mut day = day_of(&entry["timestamp"]);
+        if !is_day(&day) {
+            day = state.path_day.clone();
+        }
+        let call = &entry["payload"];
+        let text = format!("{}{}", text_of(&call["input"]), text_of(&call["arguments"]));
+        let names: HashSet<&str> = SKILL_FILE.captures_iter(&text).filter_map(|found| found.get(1)).map(|name| name.as_str()).collect();
+        for name in names {
+            found.skills.push((format!("s|x|{}|{name}|{day}", state.session), (day.clone(), name.to_string())));
+        }
+        return;
+    }
     if !is_meta && !is_context && !is_count {
         return;
     }
@@ -426,7 +460,7 @@ fn read_log(provider: &str, path: &str, read_to: u64, saved: Option<&(String, St
         state.model = model.clone();
         state.previous = previous.clone();
     }
-    let patterns: &[&str] = if is_codex { &["\"token_count\"", "\"turn_context\"", "\"session_meta\""] } else { &["\"usage\""] };
+    let patterns: &[&str] = if is_codex { &["\"token_count\"", "\"turn_context\"", "\"session_meta\"", "SKILL.md"] } else { &["\"usage\""] };
     let read = open_log(Path::new(path), from).and_then(|reader| {
         each_line(reader, patterns, |line| {
             if is_codex {
@@ -908,8 +942,8 @@ fn load_ledger() -> Ledger {
     ledger
 }
 
-/// The ledger's days are the computer's local days.
-const LOCAL_DAYS: &str = "local";
+/// The ledger's days are the computer's local days, and it counts skills: one from before either is read again.
+const LOCAL_DAYS: &str = "local+skills";
 
 /// Older ledgers, and the herdr mod's, keep Codex keys in full; they become the short ones, so a request read again is still counted once.
 fn shorten_codex_keys(ledger: &mut Ledger) {
@@ -981,6 +1015,11 @@ fn totals_per_day(ledger: &Ledger, since_day: &str, commits: BTreeMap<String, Ve
     for (day, mut shas) in commits {
         shas.sort();
         days.entry(day).or_default().commits = shas;
+    }
+    for (day, skill) in ledger.skills.values() {
+        if day.as_str() >= since_day {
+            *days.entry(day.clone()).or_default().skills.entry(skill.clone()).or_default() += 1;
+        }
     }
     for data in days.values_mut() {
         data.usage.sort_by_cached_key(|row| format!("{}{}{}", row.provider, row.model, row.bucket));
@@ -1066,6 +1105,7 @@ pub fn scan() -> io::Result<ScanResult> {
             for (key, row) in read.rows {
                 add_row(&mut ledger.rows, key, row);
             }
+            ledger.skills.extend(read.skills);
             cwds.extend(read.cwds);
             if let Some(codex_state) = read.codex_state {
                 ledger.codex_states.insert(file.path.clone(), codex_state);
@@ -1097,6 +1137,7 @@ pub fn scan() -> io::Result<ScanResult> {
     ledger.codex_states.retain(|path, _| path_day(path).is_some_and(|started| started >= state_since));
     let keep_day = local_day(now - KEEP_DAYS * DAY_MS);
     ledger.rows.retain(|_, row| row.0 >= keep_day);
+    ledger.skills.retain(|_, (day, _)| day.as_str() >= keep_day.as_str());
 
     save_ledger(&ledger)?;
 

@@ -156,6 +156,19 @@ fn week_start(day: &str) -> String {
 }
 
 /// The named makers ("other" is not one AI) used this month, from the local scan.
+/// The skills used most since a day, by how many times each was used (Codex: in how many conversations), at most 8.
+fn top_skills(scan: Option<&ScanResult>, since: &str) -> Vec<Value> {
+    let mut counts: HashMap<&str, u32> = HashMap::new();
+    for (_, data) in scan.into_iter().flat_map(|result| result.days.range(since.to_string()..)) {
+        for (skill, times) in &data.skills {
+            *counts.entry(skill.as_str()).or_default() += times;
+        }
+    }
+    let mut skills: Vec<(&str, u32)> = counts.into_iter().collect();
+    skills.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    skills.into_iter().take(8).map(|(name, count)| json!({ "name": name, "count": count })).collect()
+}
+
 fn explorer_of(scan: Option<&ScanResult>) -> Vec<Maker> {
     let month = local_day(now_ms())[..7].to_string();
     let mut used = HashSet::new();
@@ -670,6 +683,7 @@ impl Worker {
             "recent": recent,
             "activity": activity_of(&daily, &today_day),
             "topModels": models.iter().take(5).map(|(model, family, tokens, cost)| json!({ "model": model, "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
+            "topSkills": top_skills(state.scan.as_ref(), &since_30),
             "mix": mix.iter().map(|(family, tokens, cost)| json!({ "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
             "account": state.account,
             "weekRank": state.week_rank,

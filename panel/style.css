@@ -777,3 +777,11 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[da
 .ob-skin img { border-radius: 1px; }
 .ob-skin b { text-transform: uppercase; letter-spacing: 0.04em; font-size: 12px; }
 .ob-skin[aria-pressed="true"] { border: 2px solid var(--ob-gold); box-shadow: 0 0 16px rgb(200 170 110 / 0.3); }
+/* Skills used most. */
+.skill-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 70px 46px; align-items: center; gap: 8px; margin: 7px 0; font-size: 12.5px; }
+.skill-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.skill-row .meter span { background: var(--accent); }
+.skill-row > .num { text-align: right; font-weight: 800; color: var(--fg-2); }
+.skill-place { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; background: var(--accent-soft); color: var(--accent-text); }
+.skills-note { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted-fg); }
+.skill-row .meter { margin-top: 0; }
