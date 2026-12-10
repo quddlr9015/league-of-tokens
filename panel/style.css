@@ -782,12 +782,21 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[da
 .skills-card > h2 > span, .skills-card > h3 > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skills-card .segmented { flex: none; text-transform: none; letter-spacing: 0; }
 .skills-card .segmented button { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; font-size: 11px; }
-.skill-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 44px auto; align-items: center; gap: 8px; margin: 7px 0; font-size: 12.5px; }
+.skill-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 44px auto 18px; align-items: center; gap: 8px; margin: 7px 0; font-size: 12.5px; }
 .skill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .skill-tools { display: inline-flex; gap: 3px; opacity: .8; }
 .skill-count { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
 .skill-count small { font-size: 10.5px; font-weight: 600; color: var(--muted-fg); }
 .skill-row .meter span { background: var(--accent); }
+.skill-hide { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted-fg); cursor: pointer; opacity: 0; }
+.skill-row:hover .skill-hide, .skill-hide:focus-visible { opacity: 1; }
+.skill-hide:hover { background: var(--accent-soft); color: var(--fg); }
+.skills-hidden { margin-top: 8px; }
+.skills-hidden-toggle { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; font: inherit; font-size: 11.5px; font-weight: 700; color: var(--accent-text); cursor: pointer; }
+.skills-hidden-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.skill-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.skill-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--edge); border-radius: 999px; background: none; font: inherit; font-size: 11px; color: var(--muted-fg); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-chip:hover { border-color: var(--accent); color: var(--fg); }
 .skill-row > .num { text-align: right; font-weight: 800; color: var(--fg-2); white-space: nowrap; }
 .skill-place { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; background: var(--accent-soft); color: var(--accent-text); }
 .skills-note { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted-fg); }

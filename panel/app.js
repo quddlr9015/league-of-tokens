@@ -44,6 +44,8 @@ const state = {
   leagueDialog: null,
   /** Whose skills the skills card shows: 'all', 'claude' or 'codex'. */
   skillService: 'all',
+  /** Whether the skills card lists the skills left out of it. */
+  showHiddenSkills: false,
   /** What is typed in the league window, kept across redraws, and why the server refused it. */
   leagueDraft: '',
   leagueError: null,
@@ -65,7 +67,9 @@ const state = {
     /** 'system' follows Orca's or the system's appearance; 'light' and 'dark' keep that one. */
     theme: 'system',
     /** The look: 'classic' (style.css as it was) or one of the new skins (skins/skins.css). */
-    skin: 'classic'
+    skin: 'classic',
+    /** Skills left out of the skills card, by name. */
+    hiddenSkills: []
   },
   /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
   avatars: {},
@@ -116,7 +120,8 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
   github: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>',
-  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'
 }
 
 const icon = (name, size = 16) =>
@@ -1655,7 +1660,8 @@ function openMenuWhereItFits() {
 function skillsCard(overview) {
   const service = state.skillService
   const chatsOf = (skill) => service === 'all' ? (skill.claude?.chats ?? 0) + (skill.codex?.chats ?? 0) : skill[service]?.chats ?? 0
-  const skills = (overview.topSkills ?? []).filter((skill) => chatsOf(skill) > 0).sort((a, b) => chatsOf(b) - chatsOf(a)).slice(0, 8)
+  const hidden = state.prefs.hiddenSkills
+  const skills = (overview.topSkills ?? []).filter((skill) => chatsOf(skill) > 0 && !hidden.includes(skill.name)).sort((a, b) => chatsOf(b) - chatsOf(a)).slice(0, 8)
   const most = Math.max(1, ...skills.map(chatsOf))
   const logoOf = (id) => logo(SERVICES.find(([serviceId]) => serviceId === id)[2], 11)
   const rows = skills.map((skill, index) => {
@@ -1665,13 +1671,19 @@ function skillsCard(overview) {
     return '<div class="skill-row"><span class="skill-place num">' + (index + 1) + '</span>' +
       '<strong class="skill-name" title="' + esc(skill.name) + '">' + esc(skill.name) + '</strong>' +
       '<div class="meter"><span style="width:' + (chatsOf(skill) / most) * 100 + '%"></span></div>' +
-      '<span class="skill-count num">' + t.skillChats(count(chatsOf(skill))) + under + '</span></div>'
+      '<span class="skill-count num">' + t.skillChats(count(chatsOf(skill))) + under + '</span>' +
+      '<button type="button" class="skill-hide" data-action="skill-hide" data-value="' + esc(skill.name) + '" title="' + esc(t.skillHide) + '" aria-label="' + esc(t.skillHide + ': ' + skill.name) + '">' + icon('eyeOff', 13) + '</button></div>'
   }).join('')
   const filter = segmented('skill-service', [['all', t.skillsAll], ['claude', logoOf('claude') + 'Claude'], ['codex', logoOf('codex') + 'Codex']], service)
   const card = whale() ? 'sea-card' : 'card'
   const heading = whale() ? 'h3' : 'h2'
+  // The skills left out, and a way to bring each back.
+  const hiddenList = hidden.length === 0 ? '' : '<div class="skills-hidden"><button type="button" class="skills-hidden-toggle" data-action="skills-hidden" aria-expanded="' + state.showHiddenSkills + '">' +
+    t.skillsHidden(count(hidden.length)) + icon('down', 12) + '</button>' +
+    (state.showHiddenSkills ? '<div class="skill-chips">' + hidden.map((name) => '<button type="button" class="skill-chip" data-action="skill-show" data-value="' + esc(name) + '" title="' + esc(t.skillShow) + '">' +
+      esc(name) + icon('plus', 11) + '</button>').join('') + '</div>' : '') + '</div>'
   return '<section class="' + card + ' skills-card"><' + heading + '><span>' + t.skillsTitle + '</span>' + filter + '</' + heading + '>' +
-    (rows || '<div class="empty-text small">' + t.skillsNone + '</div>') + '<p class="skills-note">' + t.skillsNote + '</p></section>'
+    (rows || '<div class="empty-text small">' + t.skillsNone + '</div>') + hiddenList + '<p class="skills-note">' + t.skillsNote + '</p></section>'
 }
 
 
@@ -2024,6 +2036,9 @@ const ACTIONS = {
   },
   period: (value) => chooseBoard({ period: value }),
   'skill-service': (value) => { state.skillService = value; render() },
+  'skill-hide': (name) => choose({ hiddenSkills: [...state.prefs.hiddenSkills, name] }),
+  'skill-show': (name) => choose({ hiddenSkills: state.prefs.hiddenSkills.filter((hidden) => hidden !== name) }),
+  'skills-hidden': () => { state.showHiddenSkills = !state.showHiddenSkills; render() },
   scope: (value) => chooseBoard({ scope: value }),
   'board-page': (value) => { state.boardPage = Number(value); render() },
   'board-summary': () => { state.boardPage = null; render() },

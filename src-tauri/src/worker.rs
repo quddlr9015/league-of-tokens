@@ -156,9 +156,9 @@ fn week_start(day: &str) -> String {
 }
 
 /// The named makers ("other" is not one AI) used this month, from the local scan.
-/// The skills used since a day, by how many conversations used them in each tool, and Claude Code's calls of them.
-/// The panel ranks them for both tools or one, so the 8 first of each ranking are sent.
-fn top_skills(scan: Option<&ScanResult>, since: &str) -> Vec<Value> {
+/// Every skill used since a day, by how many conversations used them in each tool, and Claude Code's calls of them.
+/// All are sent: the panel ranks them for both tools or one, and leaves out the ones the user hid.
+fn skills_used(scan: Option<&ScanResult>, since: &str) -> Vec<Value> {
     let mut skills: HashMap<&str, SkillUse> = HashMap::new();
     for (_, data) in scan.into_iter().flat_map(|result| result.days.range(since.to_string()..)) {
         for (skill, used) in &data.skill_uses {
@@ -168,16 +168,9 @@ fn top_skills(scan: Option<&ScanResult>, since: &str) -> Vec<Value> {
             all.claude_calls += used.claude_calls;
         }
     }
-    let mut sent: Vec<&str> = Vec::new();
-    let rankings: [fn(&SkillUse) -> usize; 3] = [|used| used.claude.len() + used.codex.len(), |used| used.claude.len(), |used| used.codex.len()];
-    for chats in rankings {
-        let mut ranked: Vec<(&str, usize)> = skills.iter().map(|(name, used)| (*name, chats(used))).filter(|(_, count)| *count > 0).collect();
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        sent.extend(ranked.into_iter().take(8).map(|(name, _)| name).filter(|name| !sent.contains(name)).collect::<Vec<_>>());
-    }
-    sent.into_iter()
-        .map(|name| {
-            let used = &skills[name];
+    skills
+        .into_iter()
+        .map(|(name, used)| {
             let claude = (!used.claude.is_empty()).then(|| json!({ "chats": used.claude.len(), "calls": used.claude_calls }));
             let codex = (!used.codex.is_empty()).then(|| json!({ "chats": used.codex.len() }));
             json!({ "name": name, "claude": claude, "codex": codex })
@@ -699,7 +692,7 @@ impl Worker {
             "recent": recent,
             "activity": activity_of(&daily, &today_day),
             "topModels": models.iter().take(5).map(|(model, family, tokens, cost)| json!({ "model": model, "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
-            "topSkills": top_skills(state.scan.as_ref(), &since_30),
+            "topSkills": skills_used(state.scan.as_ref(), &since_30),
             "mix": mix.iter().map(|(family, tokens, cost)| json!({ "family": family.id(), "tokens": tokens, "cost": cost })).collect::<Vec<_>>(),
             "account": state.account,
             "weekRank": state.week_rank,
