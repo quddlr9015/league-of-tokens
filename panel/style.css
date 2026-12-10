@@ -614,6 +614,14 @@ img.avatar { object-fit: cover; background: var(--card); }
 
 /* A login the server says is free, under the field while it is typed. */
 .ok-text { color: var(--tier-emerald); }
+/* Handles: small beside the tier on board lines, and the "@" before the handle field. */
+.handle-tag { color: var(--muted-fg); font-weight: 600; }
+/* Beside a handle the tier keeps its emblem only; its name is in the person's card. */
+.handle-tag + .tier-label { font-size: 0; gap: 0; }
+.trow .who small .handle-tag { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.handle-form .line { position: relative; }
+.handle-at { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted-fg); font-weight: 700; pointer-events: none; }
+.handle-form .input { padding-left: 24px; }
 
 /* Your place, one line above the board. */
 main > section.me-bar { padding: 8px 12px; }

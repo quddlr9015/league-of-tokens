@@ -85,6 +85,9 @@ const state = {
   accountPanel: false,
   /** The username being typed in Settings, kept across redraws; null shows the account's. */
   loginDraft: null,
+  /** The handle being typed in the account window, kept across redraws, and why the server refused it. */
+  handleDraft: null,
+  handleError: null,
   loginError: null,
   /** The login of the person whose card is open over the ranking, or null. */
   player: null,
@@ -279,10 +282,18 @@ function emblem(tier, size, className = '') {
 }
 
 /** Someone's tier from this month's worldwide board, or null when that board does not list them. */
-function tierFor(login) {
+/**
+ * Who a board line is: its handle, the account's own name, or its login on servers from before handles. Names shown
+ * (logins) may be shared, so lines are told apart by this.
+ */
+const idOf = (entry) => entry.handle ?? entry.login
+/** The signed-in account, as idOf names board lines. */
+const myId = () => (state.overview.account ? state.overview.account.handle ?? state.overview.account.login : null)
+
+function tierFor(id) {
   const season = state.season
   if (!season) return null
-  const line = login === state.overview.account?.login ? season.mine : season.entries.find((entry) => entry.login === login)
+  const line = id === myId() ? season.mine : season.entries.find((entry) => idOf(entry) === id)
   return line ? seasonTier(line.tokens, line.rank, season) : null
 }
 
@@ -311,7 +322,7 @@ function profileHeader(overview) {
   // The picture and the labelled button both open the account window, where the picture and the name are changed; an image dropped on the picture is uploaded.
   const name = '<div class="p-name">' + esc(account.login) +
     '<button class="p-account" data-action="account-panel" title="' + esc(t.accountSettings) + '">' + icon('settings', 13) + t.editProfile + '</button></div>'
-  return '<section class="profile">' + emblem(tierFor(account.login), 120, 'ghost') +
+  return '<section class="profile">' + emblem(tierFor(myId()), 120, 'ghost') +
     '<div class="p-row"><button class="avatar-edit avatar-drop" data-action="account-panel" title="' + esc(t.accountSettings) + '" aria-label="' + esc(t.accountSettings) + '">' +
     avatar(account.login, 52, account.avatarUrl) + '</button>' +
     '<div class="p-text">' + name + standing.line +
@@ -572,7 +583,7 @@ function todayTab(overview) {
 function seaToday(overview) {
   const account = overview.account
   const season = state.season
-  const tier = account ? tierFor(account.login) : null
+  const tier = account ? tierFor(myId()) : null
   const level = tier === null ? 0 : paceLevel(tier)
   const picture = (step) => 'skins/' + state.prefs.skin + '/' + step + '.png'
   // No usage yet is Plankton too, on its way to Shrimp.
@@ -669,8 +680,8 @@ function raceTrack(board, me) {
   const low = Math.min(...runners.map((entry) => entry.tokens))
   const high = Math.max(...runners.map((entry) => entry.tokens))
   const place = (entry) => 6 + ((entry.tokens - low) / Math.max(1, high - low)) * 84
-  const dots = runners.map((entry) => '<span class="runner' + (entry.login === me ? ' me' : '') + '" style="left:' + place(entry) + '%" title="#' + entry.rank + ' ' + esc(entry.login) + '">' +
-    avatar(entry.login, entry.login === me ? 26 : 20, pictureOf(entry)) + '</span>').join('')
+  const dots = runners.map((entry) => '<span class="runner' + (idOf(entry) === me ? ' me' : '') + '" style="left:' + place(entry) + '%" title="#' + entry.rank + ' ' + esc(entry.login) + '">' +
+    avatar(entry.login, idOf(entry) === me ? 26 : 20, pictureOf(entry)) + '</span>').join('')
   const gap = above ? t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - board.mine.tokens)))) : t.leading
   return '<div class="race"><div class="race-track"><span class="race-line"></span>' + dots + '</div>' +
     '<div class="race-gap num">' + gap + '</div></div>'
@@ -700,9 +711,17 @@ function codeCard(signIn) {
 /** Asks an account whose username the server made up to pick one; Settings has the field itself. */
 function loginPrompt(overview) {
   const account = overview.account
-  if (account?.loginSource !== 'generated' || state.accountPanel) return ''
-  return '<div class="notice accent"><div class="title">' + t.loginPromptTitle + '</div><div class="small">' + esc(t.loginPromptBody(account.login)) + '</div>' +
-    '<div class="actions"><button class="button primary" data-action="choose-login">' + t.chooseLogin + '</button></div></div>'
+  if (!account || state.accountPanel) return ''
+  if (account.loginSource === 'generated') {
+    return '<div class="notice accent"><div class="title">' + t.loginPromptTitle + '</div><div class="small">' + esc(t.loginPromptBody(account.login)) + '</div>' +
+      '<div class="actions"><button class="button primary" data-action="choose-login">' + t.chooseLogin + '</button></div></div>'
+  }
+  // An account the server could not name from GitHub or its login got "user" and its number; it is asked to pick one.
+  if (/^user\d+$/.test(account.handle ?? '') && !account.handleChosen) {
+    return '<div class="notice accent"><div class="title">' + t.handlePromptTitle + '</div><div class="small">' + esc(t.handlePromptBody(account.login, account.handle)) + '</div>' +
+      '<div class="actions"><button class="button primary" data-action="choose-login">' + t.chooseHandle + '</button></div></div>'
+  }
+  return ''
 }
 
 /** Accounts from before Google sign-in have no identities listed and signed in with GitHub. */
@@ -753,51 +772,54 @@ function change(entry) {
  */
 function rankRow(entry, me, amount, lane = null) {
   // In the whale skins each person's sea creature for their level rides on their picture's corner.
-  const level = tierFor(entry.login) === null ? 0 : paceLevel(tierFor(entry.login))
+  const level = tierFor(idOf(entry)) === null ? 0 : paceLevel(tierFor(idOf(entry)))
   const buddy = whale() ? '<img class="buddy" src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">' : ''
   const face = '<span class="face' + (entry.online ? ' online" title="' + t.onlineNow : '') + '">' + avatar(entry.login, 28, pictureOf(entry)) + buddy + '</span>'
   const movement = 'previousRank' in entry ? change(entry) : ''
   if (lane) {
-    const today = lane.today(entry.login)
+    const today = lane.today(idOf(entry))
     let pace = ''
     if (today > 0) pace = '<small class="pace-today"><span class="pace-arrows speed' + Math.min(3, 1 + Math.floor((today / lane.fastest) * 3)) + '"><i>›</i><i>›</i><i>›</i></span>' + t.todayPlus(tokens(today)) + '</small>'
     else if (today === 0) pace = '<small class="pace-today rest">' + t.resting + '</small>'
-    return '<div class="trow lane' + (entry.login === me ? ' self' : '') + (entry.rank <= 3 ? ' podium' : '') + '"' + playerAction(entry) + '><span class="pos num"><b>' + (entry.rank ?? '–') + '</b></span>' +
+    return '<div class="trow lane' + (idOf(entry) === me ? ' self' : '') + (entry.rank <= 3 ? ' podium' : '') + '"' + playerAction(entry) + '><span class="pos num"><b>' + (entry.rank ?? '–') + '</b></span>' +
       '<span class="who">' + face + '<span class="who-text"><strong>' + esc(entry.login) +
-      (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
-      '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
+      (idOf(entry) === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
+      '<small>' + handleTag(entry) + tierLabel(tierFor(idOf(entry))) + movement + '</small></span></span>' +
       '<span class="val num">' + amount + pace + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
   }
   // The whale skins' top three are gold, silver and bronze shells with the place on them; the others are bubbles.
   const podium = entry.rank && entry.rank <= 3
   const place = podium && whale() ? '<img class="shell" src="skins/' + state.prefs.skin + '/shell-' + entry.rank + '.png" alt="' + entry.rank + '">'
     : podium ? trophy(entry.rank) : (entry.rank ?? '–')
-  return '<div class="trow' + (entry.login === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
+  return '<div class="trow' + (idOf(entry) === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
     '<span class="who">' + face + '<span class="who-text"><strong>' + esc(entry.login) +
-    (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
-    '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
+    (idOf(entry) === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
+    '<small>' + handleTag(entry) + tierLabel(tierFor(idOf(entry))) + movement + '</small></span></span>' +
     '<span class="val num">' + amount + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
 }
 
+/** A board line's handle, small beside its tier; names can be shared, handles cannot. */
+const handleTag = (entry) => (entry.handle ? '<span class="handle-tag">@' + esc(entry.handle) + '</span>' : '')
+
 /** Makes a row open that person's card. */
-const playerAction = (entry) => ' data-action="player" data-value="' + esc(entry.login) + '" role="button" tabindex="0"'
+const playerAction = (entry) => ' data-action="player" data-value="' + esc(idOf(entry)) + '" role="button" tabindex="0"'
 
 /**
  * A board line's picture; your own is your account's, so a picture just changed shows at once, while the board
  * (cached by the server for a minute, and loaded before the change) still names the old one.
  */
-const pictureOf = (entry) => (entry.login === state.overview.account?.login ? state.overview.account.avatarUrl : entry.avatarUrl)
+const pictureOf = (entry) => (idOf(entry) === myId() ? state.overview.account.avatarUrl : entry.avatarUrl)
 
 /** The board line of someone on the board shown, worldwide or the league's. */
 function playerEntry(login) {
   const board = state.prefs.scope === 'leagues' ? state.leagueBoard : state.board
-  const entry = board?.entries.find((line) => line.login === login)
+  const entry = board?.entries.find((line) => idOf(line) === login)
   return entry ? { entry, board } : null
 }
 
 /** A small card for someone on a board: picture, name, tier, this period's place and usage, and their GitHub profile when they signed in with GitHub. */
 function playerCard({ entry, board }) {
-  const tier = tierFor(entry.login)
+  const tier = tierFor(idOf(entry))
   const github = entry.github
     ? '<button class="button primary" data-action="open-github" data-value="' + esc(entry.github) + '">' + icon('github', 15) + t.githubProfile + '<span class="handle">@' + esc(entry.github) + '</span></button>'
     : ''
@@ -805,7 +827,7 @@ function playerCard({ entry, board }) {
   return '<div class="picker-backdrop"><div class="picker player-card" role="dialog" aria-modal="true" aria-label="' + esc(entry.login) + '">' +
     '<button class="icon-button close" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button>' +
     avatar(entry.login, 72, pictureOf(entry)) +
-    '<div class="name">' + esc(entry.login) + '</div>' + tierLabel(tier) +
+    '<div class="name">' + esc(entry.login) + '</div>' + (entry.handle ? '<div class="muted small">@' + esc(entry.handle) + '</div>' : '') + tierLabel(tier) +
     '<div class="player-stats">' + stat(esc(periodLabel(board)), rankText(entry.rank)) + stat(t.tokens, tokens(entry.tokens)) + stat(t.cost, money(entry.cost)) + '</div>' +
     github + '</div></div>'
 }
@@ -879,7 +901,7 @@ function seaLane(near, rank) {
   const mine = around[1]
   const swimmer = (entry, role) => {
     if (!entry) return '<span class="lane-fish empty"></span>'
-    const tier = tierFor(entry.login)
+    const tier = tierFor(idOf(entry))
     return '<span class="lane-fish ' + role + '"><img src="skins/' + state.prefs.skin + '/' + (tier === null ? 0 : paceLevel(tier)) + '.png" alt="">' +
       '<small><b class="num">' + entry.rank + '</b> ' + esc(role === 'me' ? t.you : entry.login) + '</small></span>'
   }
@@ -907,7 +929,7 @@ function laneFacts(board, me) {
   const lines = today ? [...today.entries, ...(today.nearby ?? [])] : []
   const tokensToday = (login) => {
     if (!today) return null
-    return login === me ? today.mine?.tokens ?? 0 : lines.find((entry) => entry.login === login)?.tokens ?? 0
+    return login === me ? today.mine?.tokens ?? 0 : lines.find((entry) => idOf(entry) === login)?.tokens ?? 0
   }
   return { today: tokensToday, fastest: Math.max(1, ...lines.map((entry) => entry.tokens)) }
 }
@@ -1046,7 +1068,7 @@ function boardSection(board, filters, note) {
   const boardParts = ['<div class="controls"><div class="filters one-line">' + filters + stepper + '</div>' + note + '</div>']
 
   if (board) {
-    const me = state.overview.account?.login
+    const me = myId()
     if (board.entries.length === 0) boardParts.push('<div class="empty-text">' + t.emptyBoard + '</div>')
     else boardParts.push(rankTable(board, me))
   }
@@ -1153,15 +1175,31 @@ function loginForm(account) {
     '<div class="small ' + (state.loginError ? 'error-text' : 'muted') + '" data-login-hint>' + esc(state.loginError ?? t.loginHint) + '</div></form>'
 }
 
+/**
+ * The handle field in the account window: the account's own name, lowercase letters and digits, for telling apart
+ * people who show the same name. It can be changed once in 30 days; the first change after it was given out is free.
+ */
+function handleForm(account) {
+  if (!account.handle) return ''
+  const draft = state.handleDraft ?? account.handle
+  const waitUntil = account.handleChangeableAt && account.handleChangeableAt > Date.now() ? account.handleChangeableAt : null
+  const hint = state.handleError ?? (waitUntil ? t.handleWait(shortDay(new Date(waitUntil).toLocaleDateString('sv-SE'))) : t.handleHint)
+  return '<form class="login-form handle-form" data-form="handle">' +
+    '<label class="title" for="handle-input">' + t.handleTitle + '</label>' +
+    '<div class="line"><span class="handle-at">@</span><input id="handle-input" class="input" name="handle" value="' + esc(draft) + '" autocomplete="off" spellcheck="false" autocapitalize="off" data-input="handle"' + (waitUntil ? ' disabled' : '') + '>' +
+    '<button class="button primary" type="submit"' + (draft === account.handle || waitUntil ? ' disabled' : '') + '>' + t.save + '</button></div>' +
+    '<div class="small ' + (state.handleError ? 'error-text' : 'muted') + '" data-handle-hint>' + esc(hint) + '</div></form>'
+}
+
 /** The top of the account window: the picture, which opens the picture window, the last upload, and the username field. */
 function profileCard(overview) {
   const account = overview.account
   return '<section class="stack"><div class="account">' +
     '<button class="avatar-edit avatar-drop" data-action="avatar-picker" title="' + esc(t.avatarTitle + ' · ' + t.avatarDrop) + '" aria-label="' + esc(t.avatarTitle) + '">' +
     avatar(account.login, 56, account.avatarUrl) + '<span class="avatar-edit-badge">' + icon('pencil', 11) + '</span></button>' +
-    '<div><div class="login">' + esc(account.login) + '</div>' +
+    '<div><div class="login">' + esc(account.login) + '</div>' + (account.handle ? '<div class="muted small">@' + esc(account.handle) + '</div>' : '') +
     '<div class="muted small">' + (overview.uploadedAt ? t.lastUpload(ago(overview.uploadedAt)) : t.notUploaded) + '</div></div></div>' +
-    loginForm(account) + '</section>'
+    loginForm(account) + handleForm(account) + '</section>'
 }
 
 /**
@@ -1467,7 +1505,7 @@ function rankMoment() {
   if (prefs.skin !== 'pace' || prefs.tab !== 'ranking' || state.boardDate) return
   const board = { people: state.board, leagues: state.leagueBoard }[prefs.scope]
   const rank = board?.mine?.rank
-  const me = state.overview.account?.login
+  const me = myId()
   if (!rank || board.periodTo < localToday()) return
   const key = [prefs.scope, prefs.scope === 'leagues' ? currentLeague()?.id : '', prefs.period, prefs.family].join(':')
   if (lookedAt.has(key)) return
@@ -1478,14 +1516,14 @@ function rankMoment() {
   const seen = seenPlaces[key]
   seenPlaces[key] = {
     period: board.periodFrom, rank,
-    ahead: near.filter((entry) => entry.rank < rank).map((entry) => entry.login),
-    behind: near.filter((entry) => entry.rank > rank).map((entry) => entry.login)
+    ahead: near.filter((entry) => entry.rank < rank).map(idOf),
+    behind: near.filter((entry) => entry.rank > rank).map(idOf)
   }
   void orca.storage.set(SEEN_KEY, seenPlaces).catch(() => undefined)
   if (!seen || seen.period !== board.periodFrom || seen.rank === rank) return
 
   const up = rank < seen.rank
-  const placeOf = (login) => lines.find((entry) => entry.login === login)?.rank
+  const placeOf = (login) => lines.find((entry) => idOf(entry) === login)?.rank
   const people = up ? seen.ahead.filter((login) => placeOf(login) > rank) : seen.behind.filter((login) => placeOf(login) < rank)
   void playRankMoment(seen.rank, rank, people, lines)
 }
@@ -1496,7 +1534,7 @@ function rankMoment() {
  */
 async function playRankMoment(from, to, people, lines) {
   const up = to < from
-  const pictures = people.slice(0, 3).map((login) => pictureOf(lines.find((entry) => entry.login === login)))
+  const pictures = people.slice(0, 3).map((login) => pictureOf(lines.find((entry) => idOf(entry) === login)))
   const missing = pictures.filter((url) => url && !state.avatars[url])
   if (missing.length) Object.assign(state.avatars, await orca.plugin.request('avatars.get', { urls: missing }).catch(() => ({})))
   const names = people.slice(0, 2).join(', ') + (people.length > 2 ? ' ' + t.momentMore(people.length - 2) : '')
@@ -1834,6 +1872,33 @@ async function checkTypedLogin(form, login) {
   const hint = form.querySelector('[data-login-hint]')
   hint.className = 'small ' + (answer.available ? 'ok-text' : 'error-text')
   hint.textContent = answer.available ? t.loginAvailable : answer.reason === 'login_taken' ? t.loginTaken : t.loginInvalid
+}
+
+/** The handle last typed, checked with the server after a pause; an answer for an older one is dropped. */
+let typedHandle = null
+
+/** Says under the field whether the typed handle is free and allowed, once typing pauses. */
+async function checkTypedHandle(form, handle) {
+  typedHandle = handle
+  await new Promise((done) => setTimeout(done, 400))
+  if (typedHandle !== handle) return
+  const answer = await orca.plugin.request('handle.check', { handle }).catch(() => null)
+  if (typedHandle !== handle || !answer || !form.isConnected) return
+  const hint = form.querySelector('[data-handle-hint]')
+  hint.className = 'small ' + (answer.available ? 'ok-text' : 'error-text')
+  hint.textContent = answer.available ? t.handleAvailable : answer.reason === 'handle_taken' ? t.handleTaken : t.handleInvalid
+}
+
+async function saveHandle(handle) {
+  try {
+    state.overview = await orca.plugin.request('handle.set', { handle })
+    state.handleDraft = null
+    state.handleError = null
+  } catch (failure) {
+    const reason = failureText(failure)
+    state.handleError = { handle_taken: t.handleTaken, bad_handle: t.handleInvalid, handle_too_soon: t.handleTooSoon }[reason.match(/handle_taken|bad_handle|handle_too_soon/)?.[0]] ?? reason
+  }
+  render()
 }
 
 /** The server decides which logins are allowed (any visible characters, 1 to 39) and that each is free. */
@@ -2248,6 +2313,21 @@ document.addEventListener('input', (event) => {
     if (save) save.disabled = event.target.value.trim() === currentLeague().name
     return
   }
+  if (event.target.dataset.input === 'handle') {
+    // Handles are lowercase; what is typed is shown that way at once.
+    const handle = event.target.value.toLowerCase().replace(/\s+/g, '')
+    if (handle !== event.target.value) event.target.value = handle
+    state.handleDraft = handle
+    state.handleError = null
+    const form = event.target.form
+    form.querySelector('button').disabled = handle === state.overview.account.handle
+    const hint = form.querySelector('[data-handle-hint]')
+    hint.className = 'small muted'
+    hint.textContent = t.handleHint
+    if (handle && handle !== state.overview.account.handle) void checkTypedHandle(form, handle)
+    else typedHandle = null
+    return
+  }
   if (event.target.dataset.input !== 'login') return
   state.loginDraft = event.target.value
   state.loginError = null
@@ -2266,6 +2346,11 @@ document.addEventListener('submit', (event) => {
   if (event.target.dataset.form === 'league') {
     event.preventDefault()
     void submitLeague(new FormData(event.target).get('value').trim())
+    return
+  }
+  if (event.target.dataset.form === 'handle') {
+    event.preventDefault()
+    void saveHandle(String(new FormData(event.target).get('handle')).trim().toLowerCase())
     return
   }
   if (event.target.dataset.form !== 'login') return

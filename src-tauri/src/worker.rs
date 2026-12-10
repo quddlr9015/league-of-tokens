@@ -117,6 +117,8 @@ fn board_entry(entry: &Value) -> Value {
         "rank": entry["rank"],
         "previousRank": entry["previous_rank"],
         "login": entry["login"],
+        // The account's own name; absent from servers before handles.
+        "handle": entry["handle"],
         "country": entry["country"],
         "avatarUrl": entry["avatar_url"],
         "github": entry["github"],
@@ -517,6 +519,9 @@ impl Worker {
         let lifetime = &me["lifetime"];
         let account = json!({
             "login": user["login"],
+            "handle": user["handle"],
+            "handleChangeableAt": user["handle_changeable_at"],
+            "handleChosen": or(&user["handle_chosen"], false.into()),
             // Absent on servers from before Google sign-in, where every account is a GitHub one.
             "loginSource": or(&user["login_source"], "github".into()),
             "identities": or(&user["identities"], json!([])),
@@ -1154,6 +1159,19 @@ impl Worker {
                 match request("PATCH", "/v1/me", Some(&token), Some(json!({ "login": input["login"] }))) {
                     // The panel words these two itself.
                     Err(failure) if failure.code == "login_taken" || failure.code == "bad_login" => return Err(failure.code),
+                    Err(failure) => return Err(failure.message),
+                    Ok(_) => {}
+                }
+                self.load_account(&token)?;
+                Ok(self.publish())
+            }
+            // Whether a handle is free and allowed, asked while it is typed: { available, reason }.
+            "handle.check" => Ok(request("GET", &format!("/v1/me/handle-check?handle={}", encode(&text("handle"))), Some(&self.signed_in()?), None)?),
+            "handle.set" => {
+                let token = self.signed_in()?;
+                match request("PATCH", "/v1/me", Some(&token), Some(json!({ "handle": input["handle"] }))) {
+                    // The panel words these itself.
+                    Err(failure) if ["handle_taken", "bad_handle", "handle_too_soon"].contains(&failure.code.as_str()) => return Err(failure.code),
                     Err(failure) => return Err(failure.message),
                     Ok(_) => {}
                 }
