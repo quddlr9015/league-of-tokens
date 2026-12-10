@@ -510,7 +510,7 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .dive-sea, html[data-ski
 html[data-skin^="whale"].dark:not([data-theme="light"]) .dive-depth span:first-child, html[data-skin^="whale"][data-theme="dark"] .dive-depth span:first-child { color: #fff; }
 .dive-sea { grid-template-columns: 50px 1fr; }
 .dive-depth { padding-right: 6px; text-align: right; }
-/* The dive log's controls, average line, day names and the readout that names the day under the pointer. */
+/* The dive log: taller, its bars hanging from the surface, so the average line is measured from the top. */
 html[data-skin^="whale"] .dive-sea { height: 170px; }
 .dive-sea .dives { grid-template-columns: repeat(var(--days, 30), 1fr); }
 .dive i { max-width: 18px; }
@@ -518,14 +518,7 @@ html[data-skin^="whale"] .dive-sea { height: 170px; }
 .dive[data-tip] { cursor: default; }
 .dive.pointed i { box-shadow: 0 0 0 2px #FFE58A; }
 .dive.pointed::after { content: ""; position: absolute; inset: 0 -1px; border-radius: 4px; background: rgb(255 255 255 / 0.14); pointer-events: none; }
-.dive-average { position: absolute; left: 0; right: 0; top: calc(6px + (100% - 6px) * var(--depth)); border-top: 1.5px dashed #FFE58A; pointer-events: none; z-index: 1; }
-.dive-average span { position: absolute; right: 4px; top: 3px; padding: 1px 6px; border-radius: 8px; background: rgb(16 39 61 / 0.7); color: #FFE58A; font-size: 9.5px; font-weight: 800; }
-.dive-controls { display: flex; justify-content: space-between; gap: 8px; margin: -2px 0 8px; }
-.dive-controls .segmented button { padding: 3px 10px; font-size: 11px; }
-.dive-days { display: grid; grid-template-columns: repeat(var(--days, 30), 1fr); gap: 3px; margin: 4px 0 0 50px; font-size: 10px; font-weight: 700; color: var(--muted-fg); }
-.dive-days span { text-align: center; white-space: nowrap; overflow: visible; display: flex; justify-content: center; }
-.dive-days .today { color: var(--accent-text); font-weight: 800; justify-content: flex-end; }
-.dive-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
-.dive-readout { flex-basis: 100%; font-size: 11.5px; font-weight: 800; color: var(--fg-2); }
-.dive-foot .legend { display: flex; gap: 8px; font-size: 11px; color: var(--muted-fg); }
+.dives .chart-average { top: calc(6px + (100% - 6px) * var(--level)); bottom: auto; border-top-color: #FFE58A; }
+.dives .chart-average span { top: 3px; bottom: auto; padding: 1px 6px; border-radius: 8px; background: rgb(16 39 61 / 0.7); color: #FFE58A; }
+.dive-card .day-names { gap: 3px; margin-left: 50px; }
 

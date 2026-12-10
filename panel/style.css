@@ -191,6 +191,26 @@ main > section.profile {
 .bar > span:last-child { border-radius: 3px 3px 0 0; }
 .bar:hover > span { filter: brightness(1.1) saturate(1.1); }
 .bar.empty::after { content: ""; height: 2px; background: var(--track); }
+/* The daily chart: 7 or 30 days, a scale on the left, the average across, day names under the bars and a readout
+   that names the day under the pointer. */
+.chart-controls { display: flex; justify-content: space-between; gap: 8px; margin: -2px 0 8px; }
+.chart-controls .segmented button { padding: 3px 10px; font-size: 11px; }
+.chart-wrap { display: grid; grid-template-columns: 44px 1fr; height: 96px; }
+.chart-scale { display: flex; flex-direction: column; justify-content: space-between; padding-right: 5px; border-right: 1px dashed var(--border); text-align: right; font-size: 9.5px; font-weight: 700; color: var(--muted-fg); line-height: 1; }
+.chart-wrap .chart { position: relative; display: grid; grid-template-columns: repeat(var(--days, 30), 1fr); align-items: end; gap: 2px; height: 100%; padding-left: 3px; }
+.chart-wrap .bar { position: relative; width: 100%; max-width: 28px; justify-self: center; }
+.chart-wrap .bar.monday::before { content: ""; position: absolute; left: -2px; top: 0; bottom: 0; border-left: 1px dashed var(--border); }
+.chart-wrap .bar[data-tip] { cursor: default; }
+.chart-wrap .bar.pointed::after { content: ""; position: absolute; inset: 0 -1px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 14%, transparent); pointer-events: none; }
+.chart-wrap .bar.pointed > span { filter: brightness(1.12) saturate(1.15); }
+.chart-average { position: absolute; left: 0; right: 0; bottom: calc(var(--level) * 100%); border-top: 1.5px dashed var(--accent); pointer-events: none; z-index: 1; }
+.chart-average span { position: absolute; right: 0; bottom: 2px; padding: 0 5px; border-radius: 6px; background: var(--card, var(--surface)); color: var(--accent-text); font-size: 9.5px; font-weight: 800; }
+.day-names { display: grid; grid-template-columns: repeat(var(--days, 30), 1fr); gap: 2px; margin: 4px 0 0 47px; font-size: 10px; font-weight: 700; color: var(--muted-fg); }
+.day-names span { display: flex; justify-content: center; white-space: nowrap; }
+.day-names .today { justify-content: flex-end; color: var(--accent-text); font-weight: 800; }
+.chart-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+.chart-readout { flex-basis: 100%; font-size: 11.5px; font-weight: 800; color: var(--fg-2); }
+.chart-foot .legend { display: flex; gap: 8px; font-size: 11px; color: var(--muted-fg); }
 .axis { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 5px; color: var(--muted-fg); font-size: 11px; white-space: nowrap; }
 
 .tier-label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }

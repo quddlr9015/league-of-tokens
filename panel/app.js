@@ -70,9 +70,9 @@ const state = {
     skin: 'classic',
     /** Skills left out of the skills card, by name. */
     hiddenSkills: [],
-    /** The whale skins' dive log: 7 or 30 days, in 'tokens' or 'cost'. */
-    diveDays: 30,
-    diveMeasure: 'tokens'
+    /** The daily chart: the last 7 or 30 days, in 'tokens' or 'cost'. */
+    chartDays: 30,
+    chartMeasure: 'tokens'
   },
   /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
   avatars: {},
@@ -394,37 +394,79 @@ function figures(overview) {
 }
 
 /**
- * The last 30 days as one bar a day, split by AI maker; by cost, or by tokens while there is no price table.
- * The total sits in the title line, and for people who use more than one maker the legend gives each one's share.
+ * What every skin's daily chart shares: the last 7 or 30 days in tokens or cost and the buttons that choose them,
+ * each day's amount, its line for the readout under the chart, and the day names under the bars (each weekday for a
+ * week; for a month each Monday's date, with a line on Mondays, so any bar's day can be counted from them).
  */
-function chartCard(overview) {
-  const days = overview.recent
-  const byCost = days.some((day) => Object.values(day.families).some((usage) => usage.cost > 0))
-  const measure = (usage) => (usage ? (byCost ? usage.cost : usage.tokens) : 0)
+function dailyChart(overview) {
+  const span = state.prefs.chartDays
+  const inCost = state.prefs.chartMeasure === 'cost'
+  const days = overview.recent.slice(-span)
+  const amountOfUsage = (usage) => (usage ? (inCost ? usage.cost : usage.tokens) : 0)
+  const amountOf = (day) => Object.values(day.families).reduce((total, usage) => total + amountOfUsage(usage), 0)
   const sum = (day, field) => Object.values(day.families).reduce((total, usage) => total + usage[field], 0)
-  const peak = Math.max(1, ...days.map((day) => Object.values(day.families).reduce((total, usage) => total + measure(usage), 0)))
-  // The most used maker sits at the bottom of every bar, so the bars read alike.
-  const order = overview.mix.map((part) => part.family)
-  const bars = days.map((day) => {
-    const title = shortDay(day.day) + ' · ' + money(sum(day, 'cost')) + ' · ' + t.tokensUnit(tokens(sum(day, 'tokens')))
-    const segments = order.filter((family) => measure(day.families[family]) > 0)
-    if (segments.length === 0) return '<div class="bar empty" title="' + esc(title) + '"></div>'
-    return '<div class="bar" title="' + esc(title) + '">' + segments.map((family) =>
-      '<span style="height:' + (measure(day.families[family]) / peak) * 100 + '%;--c:' + familyColor(family) + '"></span>').join('') + '</div>'
+  const dateOf = (day) => new Date(day + 'T00:00:00Z')
+  const fullDay = (day) => dateOf(day).toLocaleDateString(language, { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' })
+  const shortDate = (day) => dateOf(day).toLocaleDateString(language, { month: 'numeric', day: 'numeric', timeZone: 'UTC' }).replace(/\. /g, '/').replace(/\.$/, '')
+  const shown = (amount) => (inCost ? money(amount) : tokens(amount))
+  const best = days.reduce((top, day) => (amountOf(day) > amountOf(top) ? day : top), days[0])
+  const names = days.map((day, index) => {
+    if (index === days.length - 1) return '<span class="today">' + t.todayAxis + '</span>'
+    if (span <= 7) return '<span>' + dateOf(day.day).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' }) + '</span>'
+    // A Monday right before today would run into "today".
+    return dateOf(day.day).getUTCDay() === 1 && index < days.length - 3 ? '<span>' + shortDate(day.day) + '</span>' : '<span></span>'
   }).join('')
   const mixTotal = Math.max(1, overview.mix.reduce((total, part) => total + part.tokens, 0))
-  // One maker needs no legend.
-  const legend = order.length > 1
-    ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>'
-    : '<span></span>'
-  return '<section class="card chart-card">' + figures(overview) + '<h2>' + t.last30 +
-    '<span class="chart-total"><span class="num">' + money(overview.last30.cost) + '</span><small>' +
-    // Commits only mean something to people who code on GitHub, so only they see them.
-    (overview.account && signedInWithGitHub(overview.account)
-      ? t.last30Detail(tokens(overview.last30.tokens), count(overview.last30.commits))
-      : t.tokensUnit(tokens(overview.last30.tokens))) + '</small></span></h2>' +
-    '<div class="chart">' + bars + '</div>' +
-    '<div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div></section>'
+  const restLine = (whale() ? t.seaDeepest : t.chartBest)(shortDay(best.day), shown(amountOf(best)))
+  return {
+    span,
+    days,
+    amountOf,
+    amountOfUsage,
+    shown,
+    best,
+    peak: Math.max(inCost ? 0.01 : 1, ...days.map(amountOf)),
+    average: days.reduce((total, day) => total + amountOf(day), 0) / days.length,
+    totals: { tokens: days.reduce((total, day) => total + sum(day, 'tokens'), 0), cost: days.reduce((total, day) => total + sum(day, 'cost'), 0) },
+    // The most used maker sits at the bottom of every bar, so the bars read alike.
+    order: overview.mix.map((part) => part.family),
+    // What a day's bar carries: its line for the readout, and whether it starts a week.
+    marks: (day) => (span > 7 && dateOf(day.day).getUTCDay() === 1 ? ' monday' : '') + '" data-tip="' + esc(fullDay(day.day) + ' · ' + t.tokensUnit(tokens(sum(day, 'tokens'))) + ' · ' + money(sum(day, 'cost'))),
+    controls: '<div class="chart-controls">' + segmented('chart-days', [['7', t.dayCount(7)], ['30', t.dayCount(30)]], String(span)) +
+      segmented('chart-measure', [['tokens', t.tokens], ['cost', t.cost]], inCost ? 'cost' : 'tokens') + '</div>',
+    dayNames: '<div class="day-names" style="--days:' + span + '">' + names + '</div>',
+    // Under the chart: the day under the pointer, or else the biggest day; then each maker's share, when there are several.
+    foot: '<div class="chart-foot"><small class="chart-readout num" data-rest="' + esc(restLine) + '">' + esc(restLine) + '</small>' +
+      (overview.mix.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : '') + '</div>'
+  }
+}
+
+/** The average of the days shown, as a dashed line across the bars at level (0 to 1 of the tallest). */
+const averageLine = (chart) => chart.average > 0
+  ? '<div class="chart-average" style="--level:' + chart.average / chart.peak + '"><span class="num">' + t.chartAverage(chart.shown(chart.average)) + '</span></div>'
+  : ''
+
+/**
+ * The last 7 or 30 days as one bar a day, split by AI maker, with a scale on the left and the average across.
+ * The total sits in the title line.
+ */
+function chartCard(overview) {
+  const chart = dailyChart(overview)
+  const bars = chart.days.map((day) => {
+    const segments = chart.order.filter((family) => chart.amountOfUsage(day.families[family]) > 0)
+    if (segments.length === 0) return '<div class="bar empty' + chart.marks(day) + '"></div>'
+    return '<div class="bar' + chart.marks(day) + '">' + segments.map((family) =>
+      '<span style="height:' + (chart.amountOfUsage(day.families[family]) / chart.peak) * 100 + '%;--c:' + familyColor(family) + '"></span>').join('') + '</div>'
+  }).join('')
+  const scale = '<div class="chart-scale num"><span>' + chart.shown(chart.peak) + '</span><span>' + chart.shown(chart.peak / 2) + '</span><span>0</span></div>'
+  return '<section class="card chart-card">' + figures(overview) + '<h2>' + t.lastDays(chart.span) +
+    '<span class="chart-total"><span class="num">' + money(chart.totals.cost) + '</span><small>' +
+    // Commits only mean something to people who code on GitHub, so only they see them; they are counted for 30 days.
+    (overview.account && signedInWithGitHub(overview.account) && chart.span === 30
+      ? t.last30Detail(tokens(chart.totals.tokens), count(overview.last30.commits))
+      : t.tokensUnit(tokens(chart.totals.tokens))) + '</small></span></h2>' + chart.controls +
+    '<div class="chart-wrap">' + scale + '<div class="chart" style="--days:' + chart.span + '">' + bars + averageLine(chart) + '</div></div>' +
+    chart.dayNames + chart.foot + '</section>'
 }
 
 /** The models used most over the last 30 days, a line each: name, share bar, tokens, cost and share; up to shown of them. */
@@ -1540,52 +1582,21 @@ function seaActivity(overview) {
   const gauges = '<section class="sea-card log-card log-gauges">' + gauge(t.today, overview.today) + gauge(t.thisWeek, overview.week) + gauge(t.thisMonth, overview.month) +
     (lifetime ? gauge(t.lifetime, lifetime) : '') + '</section>'
 
-  // The last 7 or 30 days, in tokens or in cost. Each day hangs from the surface as deep as that day's amount; a dashed
-  // line marks the average depth, and the days are named under the bars (weekdays for a week, each Monday for a month).
-  const span = state.prefs.diveDays
-  const inCost = state.prefs.diveMeasure === 'cost'
-  const days = overview.recent.slice(-span)
-  const amountOfUsage = (usage) => (usage ? (inCost ? usage.cost : usage.tokens) : 0)
-  const amountOf = (day) => Object.values(day.families).reduce((total, usage) => total + amountOfUsage(usage), 0)
-  const shown = (amount) => (inCost ? money(amount) : tokens(amount))
-  const peak = Math.max(inCost ? 0.01 : 1, ...days.map(amountOf))
-  const average = days.reduce((total, day) => total + amountOf(day), 0) / days.length
-  const deepest = days.reduce((best, day) => (amountOf(day) > amountOf(best) ? day : best), days[0])
-  const order = overview.mix.map((part) => part.family)
-  const dateOf = (day) => new Date(day + 'T00:00:00Z')
-  const fullDay = (day) => dateOf(day).toLocaleDateString(language, { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' })
-  const costOf = (day) => Object.values(day.families).reduce((total, usage) => total + usage.cost, 0)
-  const tokensOf = (day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)
-  const dives = days.map((day) => {
-    const amount = amountOf(day)
-    const monday = span > 7 && dateOf(day.day).getUTCDay() === 1 ? ' monday' : ''
-    const tip = ' data-tip="' + esc(fullDay(day.day) + ' · ' + t.tokensUnit(tokens(tokensOf(day))) + ' · ' + money(costOf(day))) + '"'
-    if (amount === 0) return '<div class="dive empty' + monday + '"' + tip + '></div>'
-    const parts = order.filter((family) => amountOfUsage(day.families[family]) > 0).map((family) =>
-      '<span style="flex:' + amountOfUsage(day.families[family]) + ';--c:' + familyColor(family) + '"></span>').join('')
-    return '<div class="dive' + (day === deepest ? ' deepest' : '') + monday + '"' + tip + '><i style="height:' + Math.max(4, (amount / peak) * 100) + '%">' + parts + '</i>' +
-      (day === deepest ? '<img src="skins/' + state.prefs.skin + '/6.png" alt="">' : '') + '</div>'
+  // The dive log: each day hangs from the surface as deep as that day's amount, the whale at the deepest.
+  const chart = dailyChart(overview)
+  const dives = chart.days.map((day) => {
+    const amount = chart.amountOf(day)
+    if (amount === 0) return '<div class="dive empty' + chart.marks(day) + '"></div>'
+    const parts = chart.order.filter((family) => chart.amountOfUsage(day.families[family]) > 0).map((family) =>
+      '<span style="flex:' + chart.amountOfUsage(day.families[family]) + ';--c:' + familyColor(family) + '"></span>').join('')
+    return '<div class="dive' + (day === chart.best ? ' deepest' : '') + chart.marks(day) + '"><i style="height:' + Math.max(4, (amount / chart.peak) * 100) + '%">' + parts + '</i>' +
+      (day === chart.best ? '<img src="skins/' + state.prefs.skin + '/6.png" alt="">' : '') + '</div>'
   }).join('')
-  // Under the bars: every weekday for a week; for a month, each Monday's date, so a bar's day can be counted from it.
-  const shortDate = (day) => dateOf(day).toLocaleDateString(language, { month: 'numeric', day: 'numeric', timeZone: 'UTC' }).replace(/\. /g, '/').replace(/\.$/, '')
-  const dayNames = days.map((day, index) => {
-    if (index === days.length - 1) return '<span class="today">' + t.todayAxis + '</span>'
-    if (span <= 7) return '<span>' + dateOf(day.day).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' }) + '</span>'
-    return dateOf(day.day).getUTCDay() === 1 && index < days.length - 3 ? '<span>' + shortDate(day.day) + '</span>' : '<span></span>'
-  }).join('')
-  const mixTotal = Math.max(1, overview.mix.reduce((total, part) => total + part.tokens, 0))
-  const legend = order.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : ''
   // A depth gauge down the left: the surface, half the deepest day and the deepest.
-  const depthScale = '<div class="dive-depth num"><span>0</span><span>' + shown(peak / 2) + '</span><span>' + shown(peak) + '</span></div>'
-  const averageLine = average > 0 ? '<div class="dive-average" style="--depth:' + average / peak + '"><span class="num">' + t.seaAverage(shown(average)) + '</span></div>' : ''
-  const totals = days.reduce((sum, day) => ({ tokens: sum.tokens + tokensOf(day), cost: sum.cost + costOf(day) }), { tokens: 0, cost: 0 })
-  const resting = t.seaDeepest(shortDay(deepest.day), shown(amountOf(deepest)))
-  const chart = '<section class="sea-card log-card dive-card"><h3>' + t.seaDiveLog(span) + '<span class="num">' + t.tokensUnit(tokens(totals.tokens)) + ' · ' + money(totals.cost) + '</span></h3>' +
-    '<div class="dive-controls">' + segmented('dive-days', [['7', t.diveDays(7)], ['30', t.diveDays(30)]], String(span)) +
-    segmented('dive-measure', [['tokens', t.tokens], ['cost', t.cost]], inCost ? 'cost' : 'tokens') + '</div>' +
-    '<div class="dive-sea">' + depthScale + '<div class="dives" style="--days:' + span + '">' + dives + averageLine + '</div></div>' +
-    '<div class="dive-days" style="--days:' + span + '">' + dayNames + '</div>' +
-    '<div class="dive-foot"><small class="dive-readout num" data-rest="' + esc(resting) + '">' + esc(resting) + '</small>' + legend + '</div></section>'
+  const depthScale = '<div class="dive-depth num"><span>0</span><span>' + chart.shown(chart.peak / 2) + '</span><span>' + chart.shown(chart.peak) + '</span></div>'
+  const diveLog = '<section class="sea-card log-card dive-card"><h3>' + t.seaDiveLog(chart.span) + '<span class="num">' + t.tokensUnit(tokens(chart.totals.tokens)) + ' · ' + money(chart.totals.cost) + '</span></h3>' +
+    chart.controls + '<div class="dive-sea">' + depthScale + '<div class="dives" style="--days:' + chart.span + '">' + dives + averageLine(chart) + '</div></div>' +
+    chart.dayNames + chart.foot + '</section>'
 
   const activity = overview.activity
   // Each record has a sea creature of this skin: a dolphin for the best day, the blue whale for the best week, an orca for the streak.
@@ -1603,7 +1614,7 @@ function seaActivity(overview) {
       '<div class="tank-bar"><i style="width:' + share + '%;background:' + familyColor(model.family) + '"></i></div><span class="num">' + tokens(model.tokens) + '</span><small class="num">' + Math.round(share) + '%</small></div>'
   }).join('')
   const menuCard = '<section class="sea-card log-card"><h3>' + t.seaMenu + '</h3>' + (menu || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
-  return gauges + chart + records + menuCard + skillsCard(overview)
+  return gauges + diveLog + records + menuCard + skillsCard(overview)
 }
 
 
@@ -2053,8 +2064,8 @@ const ACTIONS = {
     choose({})
   },
   period: (value) => chooseBoard({ period: value }),
-  'dive-days': (value) => choose({ diveDays: Number(value) }),
-  'dive-measure': (value) => choose({ diveMeasure: value }),
+  'chart-days': (value) => choose({ chartDays: Number(value) }),
+  'chart-measure': (value) => choose({ chartMeasure: value }),
   'skill-service': (value) => { state.skillService = value; render() },
   'skill-hide': (name) => choose({ hiddenSkills: [...state.prefs.hiddenSkills, name] }),
   'skill-show': (name) => choose({ hiddenSkills: state.prefs.hiddenSkills.filter((hidden) => hidden !== name) }),
@@ -2180,14 +2191,14 @@ const ACTIONS = {
   }
 }
 
-// The dive log names the day under the pointer in its readout, and goes back to the deepest dive when the pointer leaves.
+// The daily chart names the day under the pointer in its readout, and goes back to the biggest day when the pointer leaves.
 document.addEventListener('mouseover', (event) => {
-  const readout = document.querySelector('.dive-readout')
+  const readout = document.querySelector('.chart-readout')
   if (!readout) return
-  const dive = event.target.closest?.('.dive[data-tip]')
-  readout.textContent = dive ? dive.dataset.tip : readout.dataset.rest
-  document.querySelector('.dive.pointed')?.classList.remove('pointed')
-  dive?.classList.add('pointed')
+  const bar = event.target.closest?.('[data-tip]')
+  readout.textContent = bar ? bar.dataset.tip : readout.dataset.rest
+  document.querySelector('.pointed')?.classList.remove('pointed')
+  bar?.classList.add('pointed')
 })
 
 document.addEventListener('click', (event) => {
