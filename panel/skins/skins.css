@@ -336,3 +336,33 @@ html[data-skin^="whale"] main > section.sea-meal { margin-top: -6px; }
 /* No scrollbar over the water: the page still scrolls, and with no bar taking room none is kept for it either. */
 html[data-skin^="whale"] { scrollbar-gutter: auto; scrollbar-width: none; }
 html[data-skin^="whale"]::-webkit-scrollbar { display: none; width: 0; height: 0; }
+/* Whale skins, activity: a dive log. */
+.log-gauges { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.log-gauges:has(.log-gauge:nth-child(4)) { grid-template-columns: repeat(4, 1fr); }
+.log-gauge { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), color-mix(in srgb, var(--accent) 20%, var(--surface))); }
+.log-gauge small { font-size: 11px; font-weight: 700; color: var(--muted-fg); }
+.log-gauge b { font-size: 18px; font-weight: 900; color: var(--accent-text); line-height: 1.15; }
+.log-gauge span { font-size: 11px; color: var(--fg-2); }
+.sea-card h3 span { float: right; color: var(--fg-2); font-weight: 700; }
+/* Dives hang from the surface: the bar starts at the top and goes down as deep as the day's usage. */
+.dives { position: relative; height: 120px; display: grid; grid-template-columns: repeat(30, 1fr); gap: 2px; padding-top: 6px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, transparent), transparent 85%); border-top: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 4px; }
+.dive { position: relative; display: flex; flex-direction: column; align-items: center; }
+.dive i { width: 100%; display: flex; flex-direction: column; border-radius: 0 0 6px 6px; overflow: hidden; }
+.dive i span { display: block; background: var(--c); min-height: 1px; }
+.dive.empty::after { content: ""; width: 3px; height: 3px; margin-top: 2px; border-radius: 50%; background: var(--border); }
+.dive.deepest img { position: absolute; top: calc(100% - 34px); width: 34px; height: 34px; object-fit: contain; animation: sea-float 2.6s ease-in-out infinite; }
+.sea-card .axis { margin-top: 6px; }
+.log-record { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; padding: 7px 0; }
+.log-record + .log-record { border-top: 1px dashed var(--border); }
+.log-record > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); font-size: 15px; }
+.log-record div { display: flex; flex-direction: column; min-width: 0; }
+.log-record div b { font-size: 13px; }
+.log-record small { font-size: 11px; color: var(--muted-fg); }
+.log-record > b { font-size: 16px; font-weight: 900; color: var(--accent-text); }
+.menu-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) 70px 52px 34px; align-items: center; gap: 8px; margin: 7px 0; font-size: 12.5px; }
+.menu-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-row .tank-bar { height: 12px; }
+.menu-row .num { text-align: right; font-weight: 800; }
+.menu-row small { text-align: right; color: var(--muted-fg); }
+.menu-place { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; background: var(--accent-soft); color: var(--accent-text); }

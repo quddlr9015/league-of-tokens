@@ -566,6 +566,8 @@ function seaToday(overview) {
 
 /** Every period, the 30 days and the models used most, on the Activity tab; Pace leads with your records. */
 function activityTab(overview) {
+  // The whale skins keep a dive log.
+  if (whale()) return seaActivity(overview)
   return (state.prefs.skin === 'pace' ? recordsCard(overview) : '') + chartCard(overview) + modelsCard(overview, 5)
 }
 
@@ -1520,6 +1522,55 @@ function settingsWindow(overview) {
   return '<div class="win"><aside class="win-side"><div class="win-brand"><img class="brand-logo" src="logo.png" alt="">League of Tokens</div>' +
     '<div class="win-group">' + t.tabSettings + '</div>' + nav + who + '</aside>' +
     '<main class="win-main"><h1 class="win-title">' + t.winSections[section] + '</h1>' + content + '</main></div>'
+}
+
+
+/**
+ * The whale skins' activity, as a dive log: what you ate today, this week, this month and in all, as depth cards; the
+ * last 30 days as dives hanging from the surface, each as deep as that day's usage, the deepest one marked; your deepest
+ * dives (best day and week, longest streak); and what you ate most, the top models, as a menu.
+ */
+function seaActivity(overview) {
+  const lifetime = overview.account?.lifetime
+  const gauge = (label, totals) => '<div class="log-gauge"><small>' + label + '</small><b class="num">' + tokens(totals.tokens) + '</b><span class="num">' + money(totals.cost) + '</span></div>'
+  const gauges = '<section class="sea-card log-gauges">' + gauge(t.today, overview.today) + gauge(t.thisWeek, overview.week) + gauge(t.thisMonth, overview.month) +
+    (lifetime ? gauge(t.lifetime, lifetime) : '') + '</section>'
+
+  const days = overview.recent
+  const totalOf = (day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)
+  const peak = Math.max(1, ...days.map(totalOf))
+  const deepest = days.reduce((best, day) => (totalOf(day) > totalOf(best) ? day : best), days[0])
+  const order = overview.mix.map((part) => part.family)
+  const dives = days.map((day) => {
+    const total = totalOf(day)
+    const title = shortDay(day.day) + ' · ' + t.tokensUnit(tokens(total)) + ' · ' + money(Object.values(day.families).reduce((sum, usage) => sum + usage.cost, 0))
+    if (total === 0) return '<div class="dive empty" title="' + esc(title) + '"></div>'
+    const parts = order.filter((family) => day.families[family]?.tokens > 0).map((family) =>
+      '<span style="flex:' + day.families[family].tokens + ';--c:' + familyColor(family) + '"></span>').join('')
+    return '<div class="dive' + (day === deepest ? ' deepest' : '') + '" title="' + esc(title) + '"><i style="height:' + Math.max(4, (total / peak) * 100) + '%">' + parts + '</i>' +
+      (day === deepest ? '<img src="skins/' + state.prefs.skin + '/6.png" alt="">' : '') + '</div>'
+  }).join('')
+  const mixTotal = Math.max(1, overview.mix.reduce((total, part) => total + part.tokens, 0))
+  const legend = order.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : '<span></span>'
+  const chart = '<section class="sea-card"><h3>' + t.seaDiveLog + '<span class="num">' + t.tokensUnit(tokens(overview.last30.tokens)) + ' · ' + money(overview.last30.cost) + '</span></h3>' +
+    '<div class="dives">' + dives + '</div><div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div>' +
+    '<small>' + t.seaDeepest(shortDay(deepest.day), tokens(totalOf(deepest))) + '</small></section>'
+
+  const activity = overview.activity
+  const record = (icon, title, value, detail) => '<div class="log-record"><span>' + icon + '</span><div><b>' + title + '</b><small>' + detail + '</small></div><b class="num">' + value + '</b></div>'
+  const records = activity ? '<section class="sea-card"><h3>' + t.seaRecords + '</h3>' +
+    (activity.bestDay ? record('🌊', t.recordDay, tokens(activity.bestDay.tokens), esc(shortDay(activity.bestDay.day)) + ' · ' + money(activity.bestDay.cost)) : '') +
+    (activity.bestWeek ? record('🐋', t.recordWeek, tokens(activity.bestWeek.tokens), esc(shortDay(activity.bestWeek.week)) + ' · ' + money(activity.bestWeek.cost)) : '') +
+    record('🫧', t.recordStreak, count(activity.longestStreak) + t.daysUnit(activity.longestStreak), t.seaDives(count(activity.streak), count(activity.longestStreak))) + '</section>' : ''
+
+  const total = Math.max(1, overview.last30.tokens)
+  const menu = overview.topModels.slice(0, 5).map((model, index) => {
+    const share = (model.tokens / total) * 100
+    return '<div class="menu-row"><span class="menu-place num">' + (index + 1) + '</span><strong title="' + esc(model.model) + '">' + esc(model.model) + '</strong>' +
+      '<div class="tank-bar"><i style="width:' + share + '%;background:' + familyColor(model.family) + '"></i></div><span class="num">' + tokens(model.tokens) + '</span><small class="num">' + Math.round(share) + '%</small></div>'
+  }).join('')
+  const menuCard = '<section class="sea-card"><h3>' + t.seaMenu + '</h3>' + (menu || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
+  return gauges + chart + records + menuCard
 }
 
 
