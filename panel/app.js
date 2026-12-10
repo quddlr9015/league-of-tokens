@@ -506,42 +506,59 @@ function todayTab(overview) {
     '<span class="num">' + t.tokensUnit(tokens(overview.today.tokens)) + '</span>' +
     '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + money(overview.week.cost) + '</span><span class="num muted">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span></div></section>'
   // The whale skins show today as the sea your creature swims in.
-  const top = whale() ? seaScene(overview) : hero
+  if (whale()) return (overview.account ? '' : signInCard(overview)) + seaToday(overview)
+  const top = hero
   if (!overview.account) return signInCard(overview) + top + streakCard(overview) + limitsCard(overview) + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
   return profileHeader(overview) + error + top + streakCard(overview) + limitsCard(overview)
 }
 
 /**
- * The whale skins' today: this month's creature bobbing in the sea with bubbles rising and a shrimp or two to eat,
- * saying how today went (out of breath when a subscription is nearly used up, hungry with nothing used yet), and
- * under it today's tokens and cost and how far the next creature is.
+ * The whale skins' today, as the mockup drew it: the sea from edge to edge with your picture and a depth gauge, your
+ * creature bobbing with something to say, today's meal on a card over the sea floor, your breath (the subscription
+ * limits, as what is left) and this week's dives (the streak).
  */
-function seaScene(overview) {
+function seaToday(overview) {
+  const account = overview.account
   const season = state.season
-  const tier = overview.account ? tierFor(overview.account.login) : null
+  const tier = account ? tierFor(account.login) : null
   const level = tier === null ? 0 : paceLevel(tier)
   const picture = (step) => 'skins/' + state.prefs.skin + '/' + step + '.png'
   const next = tier === null ? TIERS.length : nextLevel(tier)
-  // Below Diamond the next creature is a number of tokens away; above it, a place on the board.
-  let goal = next >= TIERS.length ? t.seaTop : ''
-  if (!goal && season?.thresholds && next <= DIAMOND && season.mine) goal = t.seaToNext(tierName(next), tokens(Math.max(0, season.thresholds[next] - season.mine.tokens)))
-  const tight = overview.limits.map((service) => ({ service, top: fullest(service) })).find(({ top }) => top.used >= 90)
-  const say = tight ? t.seaBreath(SERVICES.find(([id]) => id === tight.service.service)[1])
-    : overview.today.tokens > 0 ? t.seaAte(tokens(overview.today.tokens)) : t.seaHungry
-  const bubbles = [[14, 0], [32, 1.3], [58, 2.1], [76, 0.6], [88, 2.8]].map(([left, delay]) =>
+  let goal = ''
+  if (season?.thresholds && next <= DIAMOND && season.mine) goal = t.seaToNext(tierName(next), tokens(Math.max(0, season.thresholds[next] - season.mine.tokens)))
+  const breath = overview.limits.map((service) => ({ service, top: fullest(service) })).sort((a, b) => b.top.used - a.top.used)
+  const tight = breath.find(({ top }) => top.used >= 90)
+  const nameOf = (service) => SERVICES.find(([id]) => id === service.service)[1]
+  const say = tight ? t.seaBreath(nameOf(tight.service)) : overview.today.tokens > 0 ? t.seaAte(tokens(overview.today.tokens)) : t.seaHungry
+  const bubbles = [[14, 0], [32, 1.3], [58, 2.1], [76, 0.6], [62, 3.1]].map(([left, delay]) =>
     '<i class="bubble" style="left:' + left + '%;animation-delay:' + delay + 's"></i>').join('')
-  const change = next < TIERS.length && level + 1 < levels().length
-    ? '<div class="sea-next"><small>' + t.seaNext + '</small><span><img src="' + picture(level) + '" alt="">→<img src="' + picture(level + 1) + '" alt=""></span>' +
-      (goal ? '<small>' + goal + '</small>' : '') + '</div>'
-    : '<div class="sea-next"><small>' + t.seaTop + '</small></div>'
-  return '<section class="sea"><div class="sea-water">' + bubbles +
+  const depth = [5, 30, 120, 350, 900, 2000][level]
+  const me = account ? '<button class="sea-who" data-action="account-panel" title="' + esc(t.accountSettings) + '">' + avatar(account.login, 22, account.avatarUrl) +
+    '<span>' + esc(account.login) + '</span><em>' + esc(tier === null ? '' : tierName(tier)) + '</em></button>' : ''
+  const sea = '<section class="sea-full"><div class="sea-water">' + bubbles + me +
+    '<div class="sea-depth"><span>0m</span><span class="here">-' + depth + 'm</span></div>' +
     '<img class="sea-food" src="' + picture(0) + '" alt=""><img class="sea-food two" src="' + picture(0) + '" alt="">' +
     '<div class="sea-say">' + say + (goal && !tight ? '<br>' + goal : '') + '</div>' +
-    '<img class="sea-me" src="' + picture(level) + '" alt="' + esc(tier === null ? '' : tierName(tier)) + '"><div class="sea-floor"></div></div>' +
-    '<div class="sea-meal"><div><small>' + t.seaEaten + '</small><span class="num big">' + tokens(overview.today.tokens) + '</span>' +
-    '<small class="num">' + money(overview.today.cost) + ' · ' + t.thisWeek + ' ' + tokens(overview.week.tokens) + '</small></div>' + change + '</div></section>'
+    '<img class="sea-me" src="' + picture(level) + '" alt=""><div class="sea-floor"></div></div></section>'
+  const change = next < TIERS.length
+    ? '<div class="sea-next"><small>' + t.seaNext + '</small><span><img src="' + picture(level) + '" alt="">→<img src="' + picture(level + 1) + '" alt=""></span>' + (goal ? '<small>' + goal + '</small>' : '') + '</div>'
+    : '<div class="sea-next"><small>' + t.seaTop + '</small></div>'
+  const meal = '<section class="sea-card sea-meal"><div><small>' + t.seaEaten + '</small><span class="num big">' + tokens(overview.today.tokens) + '</span>' +
+    '<small class="num">' + money(overview.today.cost) + ' · ' + t.thisWeek + ' ' + tokens(overview.week.tokens) + '</small></div>' + change + '</section>'
+  const now = Date.now()
+  const lowest = breath[0]
+  const tanks = breath.length ? '<section class="sea-card"><h3>' + t.seaBreathTitle + '</h3>' + breath.map(({ service, top }) => {
+    const left = Math.max(0, Math.round(100 - top.used))
+    return '<div class="tank" title="' + esc(nameOf(service)) + '">' + logo(SERVICES.find(([id]) => id === service.service)[2], 16) +
+      '<div class="tank-bar"><i class="' + (left <= 30 ? 'low' : '') + '" style="width:' + left + '%"></i></div><b class="num">' + left + '%</b></div>'
+  }).join('') + (lowest.top.used >= 50 && lowest.top.resetsAt ? '<small>' + t.seaBreathLow(nameOf(lowest.service), timeLeft(lowest.top.resetsAt - now)) + '</small>' : '') + '</section>' : ''
+  const activity = overview.activity
+  const dives = activity ? '<section class="sea-card"><h3>' + t.seaDives(count(activity.streak), count(activity.longestStreak)) + '</h3><div class="waves">' +
+    activity.week.map((day) => '<span class="' + (day.tokens > 0 ? 'on' : '') + '" title="' + esc(shortDay(day.day)) + '">' + (day.tokens > 0 ? '🌊' : '') + '</span>').join('') + '</div></section>' : ''
+  return sea + meal + tanks + dives
 }
+
 
 /** Every period, the 30 days and the models used most, on the Activity tab; Pace leads with your records. */
 function activityTab(overview) {
@@ -1336,7 +1353,7 @@ function render() {
   const focused = document.activeElement?.id ? document.activeElement : null
   const caret = focused && [focused.selectionStart, focused.selectionEnd]
   app.innerHTML =
-    '<header><div class="brand"><img class="brand-logo" src="logo.png" alt="">League of Tokens' +
+    '<header><div class="brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/5.png" alt="">' + t.whaleBrand : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') +
     (overview.weekRank ? '<span class="rank-pill num">' + t.weekRank(overview.weekRank) + '</span>' : '') +
     '<button class="site-link" data-action="open-website" title="' + SITE_URL + '">' + icon('globe', 13) + t.website + '</button>' +
     (desktopApp ? '<button class="icon-button header-gear" data-action="open-settings" title="' + t.tabSettings + '" aria-label="' + t.tabSettings + '">' + icon('settings', 16) + '</button>' : '') + '</div>' +
