@@ -42,6 +42,8 @@ const state = {
   leagueBoard: null,
   /** 'create' or 'join' while that window is open over the Ranking tab. */
   leagueDialog: null,
+  /** Whose skills the skills card shows: 'all', 'claude' or 'codex'. */
+  skillService: 'all',
   /** What is typed in the league window, kept across redraws, and why the server refused it. */
   leagueDraft: '',
   leagueError: null,
@@ -1649,17 +1651,27 @@ function openMenuWhereItFits() {
   menu.style.maxHeight = Math.min(260, up ? above : below) + 'px'
 }
 
-/** The skills used most in the last 30 days, with how many times (Codex: in how many conversations). Read on this computer only. */
+/** The skills used most in the last 30 days, by how many conversations used them, for both services or one. Claude Code also shows its calls. Read on this computer only. */
 function skillsCard(overview) {
-  const skills = overview.topSkills ?? []
-  const most = Math.max(1, ...skills.map((skill) => skill.count))
-  const rows = skills.map((skill, index) => '<div class="skill-row"><span class="skill-place num">' + (index + 1) + '</span>' +
-    '<strong title="' + esc(skill.name) + '">' + esc(skill.name) + '</strong><div class="meter"><span style="width:' + (skill.count / most) * 100 + '%"></span></div>' +
-    '<span class="num">' + t.skillTimes(count(skill.count)) + '</span></div>').join('')
+  const service = state.skillService
+  const chatsOf = (skill) => service === 'all' ? (skill.claude?.chats ?? 0) + (skill.codex?.chats ?? 0) : skill[service]?.chats ?? 0
+  const skills = (overview.topSkills ?? []).filter((skill) => chatsOf(skill) > 0).sort((a, b) => chatsOf(b) - chatsOf(a)).slice(0, 8)
+  const most = Math.max(1, ...skills.map(chatsOf))
+  const logoOf = (id) => logo(SERVICES.find(([serviceId]) => serviceId === id)[2], 11)
+  const rows = skills.map((skill, index) => {
+    // Under the number: which tools used it, or for Claude Code alone its calls.
+    const under = service === 'all' ? '<small class="skill-tools">' + ['claude', 'codex'].filter((id) => skill[id]).map(logoOf).join('') + '</small>'
+      : service === 'claude' ? '<small>' + t.skillCalls(count(skill.claude.calls)) + '</small>' : ''
+    return '<div class="skill-row"><span class="skill-place num">' + (index + 1) + '</span>' +
+      '<strong class="skill-name" title="' + esc(skill.name) + '">' + esc(skill.name) + '</strong>' +
+      '<div class="meter"><span style="width:' + (chatsOf(skill) / most) * 100 + '%"></span></div>' +
+      '<span class="skill-count num">' + t.skillChats(count(chatsOf(skill))) + under + '</span></div>'
+  }).join('')
+  const filter = segmented('skill-service', [['all', t.skillsAll], ['claude', logoOf('claude') + 'Claude'], ['codex', logoOf('codex') + 'Codex']], service)
   const card = whale() ? 'sea-card' : 'card'
-  const title = whale() ? '<h3>' + t.skillsTitle + '</h3>' : '<h2>' + t.skillsTitle + '</h2>'
-  return '<section class="' + card + ' skills-card">' + title + (rows || '<div class="empty-text small">' + t.skillsNone + '</div>') +
-    '<p class="skills-note">' + t.skillsNote + '</p></section>'
+  const heading = whale() ? 'h3' : 'h2'
+  return '<section class="' + card + ' skills-card"><' + heading + '><span>' + t.skillsTitle + '</span>' + filter + '</' + heading + '>' +
+    (rows || '<div class="empty-text small">' + t.skillsNone + '</div>') + '<p class="skills-note">' + t.skillsNote + '</p></section>'
 }
 
 
@@ -2011,6 +2023,7 @@ const ACTIONS = {
     choose({})
   },
   period: (value) => chooseBoard({ period: value }),
+  'skill-service': (value) => { state.skillService = value; render() },
   scope: (value) => chooseBoard({ scope: value }),
   'board-page': (value) => { state.boardPage = Number(value); render() },
   'board-summary': () => { state.boardPage = null; render() },

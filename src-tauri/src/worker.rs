@@ -6,7 +6,7 @@ use crate::store::{Secrets, Store};
 use crate::texts::{compact, fill, match_language, texts_for, Texts};
 use chrono::{Datelike, NaiveDate};
 use lot_engine::pricing::{cost_micros, model_maker, normalize_model, Maker, MAKERS};
-use lot_engine::scan::{self, now_ms, local_day, ScanResult, UsageRow};
+use lot_engine::scan::{self, now_ms, local_day, ScanResult, SkillUse, UsageRow};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -156,17 +156,33 @@ fn week_start(day: &str) -> String {
 }
 
 /// The named makers ("other" is not one AI) used this month, from the local scan.
-/// The skills used most since a day, by how many times each was used (Codex: in how many conversations), at most 8.
+/// The skills used since a day, by how many conversations used them in each tool, and Claude Code's calls of them.
+/// The panel ranks them for both tools or one, so the 8 first of each ranking are sent.
 fn top_skills(scan: Option<&ScanResult>, since: &str) -> Vec<Value> {
-    let mut counts: HashMap<&str, u32> = HashMap::new();
+    let mut skills: HashMap<&str, SkillUse> = HashMap::new();
     for (_, data) in scan.into_iter().flat_map(|result| result.days.range(since.to_string()..)) {
-        for (skill, times) in &data.skills {
-            *counts.entry(skill.as_str()).or_default() += times;
+        for (skill, used) in &data.skill_uses {
+            let all = skills.entry(skill.as_str()).or_default();
+            all.claude.extend(used.claude.iter().cloned());
+            all.codex.extend(used.codex.iter().cloned());
+            all.claude_calls += used.claude_calls;
         }
     }
-    let mut skills: Vec<(&str, u32)> = counts.into_iter().collect();
-    skills.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    skills.into_iter().take(8).map(|(name, count)| json!({ "name": name, "count": count })).collect()
+    let mut sent: Vec<&str> = Vec::new();
+    let rankings: [fn(&SkillUse) -> usize; 3] = [|used| used.claude.len() + used.codex.len(), |used| used.claude.len(), |used| used.codex.len()];
+    for chats in rankings {
+        let mut ranked: Vec<(&str, usize)> = skills.iter().map(|(name, used)| (*name, chats(used))).filter(|(_, count)| *count > 0).collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        sent.extend(ranked.into_iter().take(8).map(|(name, _)| name).filter(|name| !sent.contains(name)).collect::<Vec<_>>());
+    }
+    sent.into_iter()
+        .map(|name| {
+            let used = &skills[name];
+            let claude = (!used.claude.is_empty()).then(|| json!({ "chats": used.claude.len(), "calls": used.claude_calls }));
+            let codex = (!used.codex.is_empty()).then(|| json!({ "chats": used.codex.len() }));
+            json!({ "name": name, "claude": claude, "codex": codex })
+        })
+        .collect()
 }
 
 fn explorer_of(scan: Option<&ScanResult>) -> Vec<Maker> {

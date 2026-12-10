@@ -10,7 +10,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
@@ -44,7 +44,8 @@ struct Ledger {
     /// Shared git directories of those repositories.
     #[serde(default)]
     repos: Vec<String>,
-    /// Skills used, by a key that counts each use once: (day, skill name). Kept on this computer; never uploaded.
+    /// Skills used, by a key that counts each use once: (day, skill name). Claude Code's keys are "s|c|<conversation>|<call>",
+    /// Codex's "s|x|<conversation>|<skill>|<day>". Kept on this computer; never uploaded.
     #[serde(default)]
     skills: HashMap<String, (String, String)>,
     /// How the rows' days are counted; a ledger counted another way is read again from the start.
@@ -78,9 +79,18 @@ impl UsageRow {
 pub struct DayTotals {
     pub usage: Vec<UsageRow>,
     pub commits: Vec<String>,
-    /// How many times each skill was used that day. For the app's own view only: uploads send usage and commits.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub skills: BTreeMap<String, u32>,
+    /// The conversations each skill was used in that day. For the app's own view only: uploads send usage and commits.
+    #[serde(default, rename = "skillUses", skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_uses: BTreeMap<String, SkillUse>,
+}
+
+/// One skill's use on one day: the conversations that used it in each tool, and Claude Code's calls of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillUse {
+    pub claude: BTreeSet<String>,
+    pub claude_calls: u32,
+    pub codex: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -269,11 +279,12 @@ fn read_claude_line(line: &str, found: &mut FileRead) {
     if !is_day(&day) {
         return;
     }
-    // Claude Code calls a skill with its Skill tool; each call has its own id.
+    // Claude Code calls a skill with its Skill tool; each call has its own id, kept with its conversation's.
+    let session = entry["sessionId"].as_str().unwrap_or_default();
     for part in message["content"].as_array().into_iter().flatten() {
         if part["type"] == "tool_use" && part["name"] == "Skill" {
             if let (Some(id), Some(skill)) = (part["id"].as_str(), part["input"]["skill"].as_str()) {
-                found.skills.push((format!("s|c|{id}"), (day.clone(), skill.to_string())));
+                found.skills.push((format!("s|c|{}|{id}", if session.is_empty() { id } else { session }), (day.clone(), skill.to_string())));
             }
         }
     }
@@ -1016,9 +1027,18 @@ fn totals_per_day(ledger: &Ledger, since_day: &str, commits: BTreeMap<String, Ve
         shas.sort();
         days.entry(day).or_default().commits = shas;
     }
-    for (day, skill) in ledger.skills.values() {
-        if day.as_str() >= since_day {
-            *days.entry(day.clone()).or_default().skills.entry(skill.clone()).or_default() += 1;
+    for (key, (day, skill)) in &ledger.skills {
+        if day.as_str() < since_day {
+            continue;
+        }
+        let used = days.entry(day.clone()).or_default().skill_uses.entry(skill.clone()).or_default();
+        let mut parts = key.split('|').skip(1);
+        let (tool, conversation) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default().to_string());
+        if tool == "c" {
+            used.claude.insert(conversation);
+            used.claude_calls += 1;
+        } else {
+            used.codex.insert(conversation);
         }
     }
     for data in days.values_mut() {
@@ -1068,6 +1088,13 @@ pub fn scan() -> io::Result<ScanResult> {
     let listed: HashMap<String, LogFile> = files.into_iter().map(|file| (file.path.clone(), file)).collect();
 
     // Oldest path first, so an original session is recorded before a later file that replays it.
+    // Claude Code's skill calls kept without their conversation ("s|c|<call>") are dropped and its logs read whole again
+    // to find them; the usage read again is the same and counted once.
+    let before = ledger.skills.len();
+    ledger.skills.retain(|key, _| !key.starts_with("s|c|") || key.matches('|').count() == 3);
+    if ledger.skills.len() < before {
+        ledger.files.retain(|path, _| listed.get(path).is_none_or(|file| file.provider != "claude"));
+    }
     let mut changed: Vec<&LogFile> = listed.values().filter(|file| ledger.files.get(&file.path) != Some(&file.size)).collect();
     changed.sort_by(|a, b| a.path.cmp(&b.path));
     let mut cwds = HashSet::new();
