@@ -277,3 +277,57 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .sea-who, html[data-skin
 html[data-skin^="whale"] { --level-0: #9FD8A0; --level-1: #FF9A85; --level-2: #7FB2E5; --level-3: #6FC3FF; --level-4: #C9D3DD; --level-5: #7AA7E8; --level-6: #4F8DFF; }
 html[data-skin^="whale"]:not(.dark):not([data-theme="dark"]), html[data-skin^="whale"][data-theme="light"] { --level-0: #3E8F4A; --level-1: #E06A55; --level-2: #4A7FB5; --level-3: #2E8FD6; --level-4: #4A5866; --level-5: #3D6FB8; --level-6: #2563EB; }
 .sea-who button { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+/* Whale skins, ranking: bands for each level's zone, darker deeper down, rank numbers in bubbles, and the chase lane. */
+html[data-skin^="whale"] .trow.zone { min-height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 12px; font-size: 11.5px; font-weight: 800; color: #fff;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--level) 85%, #0B2540), color-mix(in srgb, var(--level) 35%, transparent)); border-top: 0; }
+html[data-skin^="whale"] .trow.zone img { width: 22px; height: 22px; object-fit: contain; filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.2)); }
+html[data-skin^="whale"] .trow.zone + .trow { border-top: 0; }
+html[data-skin^="whale"] .trow .pos:not(:has(.trophy)) { display: grid; place-items: center; width: 30px; height: 30px; margin: 0 auto; border-radius: 50%; font-size: 13px;
+  background: radial-gradient(circle at 24% 22%, rgb(255 255 255 / 0.9) 0 2px, transparent 2.5px), color-mix(in srgb, var(--accent) 18%, var(--surface)); border: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+html[data-skin^="whale"] .tier-label .emblem { width: 26px; height: 26px; }
+.sea-lane { margin: 10px 12px 0; border: 2px solid #10273D; border-radius: 16px; overflow: hidden; }
+html[data-skin^="whale"].dark:not([data-theme="light"]) .sea-lane, html[data-skin^="whale"][data-theme="dark"] .sea-lane { border-color: #BFD3E6; }
+.lane-water { display: grid; grid-template-columns: 1fr 1.3fr 1fr; align-items: end; padding: 12px 8px 8px; background: linear-gradient(180deg, #BFE6FF, #5AAAE0); }
+html[data-skin^="whale"].dark:not([data-theme="light"]) .lane-water, html[data-skin^="whale"][data-theme="dark"] .lane-water { background: linear-gradient(180deg, #2C6FA6, #123A63); }
+.lane-fish { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.lane-fish img { width: 52px; height: 52px; object-fit: contain; }
+.lane-fish.me img { width: 74px; height: 74px; animation: sea-float 2.6s ease-in-out infinite; }
+.lane-fish small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border: 2px solid #10273D; border-radius: 9px; background: #fff; color: #10273D; font-size: 11px; font-weight: 800; }
+.lane-fish.me small { background: #FFE58A; }
+.lane-call { padding: 7px 12px; font-size: 12.5px; font-weight: 800; color: var(--accent-text); background: var(--surface); border-top: 2px solid #10273D; }
+html[data-skin^="whale"].dark:not([data-theme="light"]) .lane-call, html[data-skin^="whale"][data-theme="dark"] .lane-call { border-top-color: #BFD3E6; }
+/* Whale skins: the panel is underwater. Bright water near the top, deeper and darker below, soft sun rays from the
+   surface and a few bubbles drifting up behind the cards; the header and footer are the water's surface and the
+   sea floor's glass. The cards stay solid so the text reads. */
+html[data-skin^="whale"] body { background: linear-gradient(180deg, #DDF1FF 0%, #A9D8F5 30%, #6FB3E3 65%, #4A92CC 100%) fixed; }
+html[data-skin^="whale"].dark:not([data-theme="light"]) body, html[data-skin^="whale"][data-theme="dark"] body { background: linear-gradient(180deg, #123A5E 0%, #0C2A47 40%, #081D33 75%, #051426 100%) fixed; }
+html[data-skin^="whale"] #app { position: relative; isolation: isolate; }
+html[data-skin^="whale"] #app::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(105deg, transparent 18%, rgb(255 255 255 / 0.16) 22%, transparent 27%),
+    linear-gradient(98deg, transparent 44%, rgb(255 255 255 / 0.12) 48%, transparent 53%),
+    linear-gradient(110deg, transparent 66%, rgb(255 255 255 / 0.10) 70%, transparent 75%);
+  -webkit-mask: linear-gradient(180deg, #000 0%, transparent 70%); mask: linear-gradient(180deg, #000 0%, transparent 70%); }
+html[data-skin^="whale"].dark:not([data-theme="light"]) #app::before, html[data-skin^="whale"][data-theme="dark"] #app::before { opacity: 0.45; }
+html[data-skin^="whale"] #app::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.5;
+  background:
+    radial-gradient(circle at 18px 60px, transparent 3px, rgb(255 255 255 / 0.7) 3.5px, transparent 5px),
+    radial-gradient(circle at 300px 190px, transparent 2px, rgb(255 255 255 / 0.6) 2.5px, transparent 4px),
+    radial-gradient(circle at 150px 330px, transparent 4px, rgb(255 255 255 / 0.5) 4.5px, transparent 6px),
+    radial-gradient(circle at 360px 470px, transparent 2px, rgb(255 255 255 / 0.6) 2.5px, transparent 4px),
+    radial-gradient(circle at 60px 560px, transparent 3px, rgb(255 255 255 / 0.55) 3.5px, transparent 5px);
+  background-size: 400px 640px; animation: sea-drift 22s linear infinite; }
+@keyframes sea-drift { to { background-position: 0 -640px; } }
+html[data-skin^="whale"] header { background: rgb(221 241 255 / 0.78); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+html[data-skin^="whale"].dark:not([data-theme="light"]) header, html[data-skin^="whale"][data-theme="dark"] header { background: rgb(18 58 94 / 0.8); }
+html[data-skin^="whale"] footer { background: rgb(74 146 204 / 0.72); color: #EEF6FF; border-top-color: rgb(255 255 255 / 0.25); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+html[data-skin^="whale"].dark:not([data-theme="light"]) footer, html[data-skin^="whale"][data-theme="dark"] footer { background: rgb(5 20 38 / 0.78); }
+html[data-skin^="whale"] footer .icon-button { color: #EEF6FF; }
+/* Section titles and muted notes sit on the water, so they take the water's text colour. */
+html[data-skin^="whale"] main > .group-title, html[data-skin^="whale"] main > .muted, html[data-skin^="whale"] main > .note { color: #10273D; }
+html[data-skin^="whale"].dark:not([data-theme="light"]) main > .group-title, html[data-skin^="whale"][data-theme="dark"] main > .group-title { color: #BFD3E6; }
+/* The today sea is the water itself: no scalloped surface of its own, transparent so the panel's sea shows through. */
+html[data-skin^="whale"] .sea-water, html[data-skin^="whale"].dark .sea-water, html[data-skin^="whale"][data-theme] .sea-water { background: none; }
+@media (prefers-reduced-motion: reduce) { html[data-skin^="whale"] #app::after { animation: none; } }
+html[data-skin^="whale"] .sea-floor { display: none; }
+html[data-skin^="whale"] main > section.sea-meal { margin-top: -6px; }

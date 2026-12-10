@@ -786,7 +786,7 @@ function rankTable(board, me) {
     return row(entry) + chase
   }
   // A board of one page shows whole in the summary too.
-  if (summary && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + board.entries.map(ownRow).join('') + '</div>'
+  if (summary && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + zoned(board.entries, ownRow) + '</div>'
   if (summary && rank) {
     // Someone off the public boards is not among the lines; their own row goes in at their place.
     const account = state.overview.account
@@ -799,7 +799,8 @@ function rankTable(board, me) {
     const seeAll = '<b>' + t.rankSeeAll + ' ' + icon('right', 12) + '</b>'
     const gap = hidden > 0 ? '<button class="trow see-all" data-action="board-page" data-value="0"><span>' + t.rankHidden(count(hidden)) + '</span>' + seeAll + '</button>' : ''
     const below = hidden > 0 ? '' : '<button class="trow see-all" data-action="board-page" data-value="0">' + seeAll + '</button>'
-    return '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + below + '</div>'
+    const lane = whale() ? seaLane(near, rank) : ''
+    return lane + '<div class="rank-table">' + head + zoned(top, row) + gap + zoned(near, ownRow) + below + '</div>'
   }
   const pages = Math.max(1, Math.ceil(board.participants / PAGE_SIZE))
   const myPage = rank ? Math.floor((rank - 1) / PAGE_SIZE) : 0
@@ -815,7 +816,41 @@ function rankTable(board, me) {
     return back + '<div class="rank-table paged">' + head + '<div class="empty-text">…</div></div>' + pager(page, pages, rank ? myPage : null)
   }
   // The line above the board says how far the next one up is, so your row here does not.
-  return back + '<div class="rank-table paged">' + head + shown.map(row).join('') + '</div>' + pager(page, pages, rank ? myPage : null)
+  return back + '<div class="rank-table paged">' + head + zoned(shown, row) + '</div>' + pager(page, pages, rank ? myPage : null)
+}
+
+/**
+ * Board rows, and in the whale skins a band over each run of rows in the same level, so the board reads as the sea
+ * from its depths up: "Blue whale zone", "Humpback zone"... Each list of rows starts with its band. Levels are this
+ * month's, so the bands follow the board's order only on this month's board; other boards get none.
+ */
+function zoned(entries, draw) {
+  if (!whale() || state.prefs.period !== 'month' || state.boardDate) return entries.map(draw).join('')
+  let last = null
+  return entries.map((entry) => {
+    const tier = tierFor(entry.login)
+    const level = tier === null ? 0 : paceLevel(tier)
+    const band = level === last ? '' : '<div class="trow zone" style="--level:var(--level-' + level + ')"><img src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">' +
+      '<span>' + t.seaZone(t.whaleLevels[level]) + '</span></div>'
+    last = level
+    return band + draw(entry)
+  }).join('')
+}
+
+/** The whale skins' chase: you and the ones just ahead and behind, swimming in a strip of sea, and how far the one ahead is. */
+function seaLane(near, rank) {
+  const around = [near.find((entry) => entry.rank === rank - 1), near.find((entry) => entry.rank === rank), near.find((entry) => entry.rank === rank + 1)]
+  const mine = around[1]
+  const swimmer = (entry, role) => {
+    if (!entry) return '<span class="lane-fish empty"></span>'
+    const tier = tierFor(entry.login)
+    return '<span class="lane-fish ' + role + '"><img src="skins/' + state.prefs.skin + '/' + (tier === null ? 0 : paceLevel(tier)) + '.png" alt="">' +
+      '<small><b class="num">' + entry.rank + '</b> ' + esc(role === 'me' ? t.you : entry.login) + '</small></span>'
+  }
+  const above = around[0]
+  const call = above && mine ? t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - mine.tokens)))) : t.leading
+  return '<div class="sea-lane"><div class="lane-water">' + swimmer(around[0], 'ahead') + swimmer(mine, 'me') + swimmer(around[2], 'behind') + '</div>' +
+    '<div class="lane-call num">' + call + '</div></div>'
 }
 
 /**
