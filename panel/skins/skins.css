@@ -447,3 +447,22 @@ html:not([data-skin]) .today-hero .big, html:not([data-skin]) .streak-count { co
 .brand-pace i { color: var(--accent-text); font-style: italic; }
 /* Pace: the level badge, small next to a name. */
 html[data-skin="pace"] .tier-label .emblem { width: 18px; height: 18px; border-radius: 4px; }
+/* The dive log as a slice of the sea: bright water at the surface, darker down to the deep, light rays, a depth gauge,
+   and each day a line let down into it, as deep as that day's usage, ending in its colours. */
+.dive-sea { position: relative; display: grid; grid-template-columns: 38px 1fr; height: 150px; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(180deg, #CDEBFF 0%, #7FC0EC 30%, #3E86C6 65%, #17426F 100%); }
+html[data-skin^="whale"].dark:not([data-theme="light"]) .dive-sea, html[data-skin^="whale"][data-theme="dark"] .dive-sea { background: linear-gradient(180deg, #2C6FA6 0%, #1A4C7E 35%, #0D2B4C 70%, #050F1F 100%); }
+.dive-sea::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.18) 34%, transparent 40%), linear-gradient(95deg, transparent 62%, rgb(255 255 255 / 0.12) 66%, transparent 71%);
+  -webkit-mask: linear-gradient(180deg, #000, transparent 75%); mask: linear-gradient(180deg, #000, transparent 75%); }
+.dive-sea::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: radial-gradient(circle at 6px -2px, transparent 5px, rgb(255 255 255 / 0.85) 5.5px, rgb(255 255 255 / 0.85) 7px, transparent 7.5px) 0 0 / 12px 6px repeat-x; }
+.dive-depth { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 8px 0 6px 6px; font-size: 9.5px; font-weight: 800; color: rgb(255 255 255 / 0.85); border-right: 1px dashed rgb(255 255 255 / 0.35); }
+.dive-depth span:first-child { color: #10273D; }
+.dive-sea .dives { height: 100%; padding-top: 6px; gap: 3px; background: none; border: 0; border-radius: 0; }
+.dive i { width: 62%; margin: 0 auto; border-radius: 0 0 99px 99px; box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.55); }
+.dive i span:last-child { border-radius: 0 0 99px 99px; }
+.dive.empty::after { background: rgb(255 255 255 / 0.6); }
+.dive.deepest img { top: calc(100% - 30px); width: 40px; height: 40px; z-index: 2; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.3)); }
+html[data-skin^="whale"].dark:not([data-theme="light"]) .dive-depth span:first-child, html[data-skin^="whale"][data-theme="dark"] .dive-depth span:first-child { color: #fff; }
+.dive-sea { grid-template-columns: 50px 1fr; }
+.dive-depth { padding-right: 6px; text-align: right; }

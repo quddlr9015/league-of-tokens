@@ -1558,8 +1558,10 @@ function seaActivity(overview) {
   }).join('')
   const mixTotal = Math.max(1, overview.mix.reduce((total, part) => total + part.tokens, 0))
   const legend = order.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : '<span></span>'
+  // A depth gauge down the left: the surface, half the deepest day and the deepest, in tokens.
+  const depthScale = '<div class="dive-depth num"><span>0</span><span>' + tokens(peak / 2) + '</span><span>' + tokens(peak) + '</span></div>'
   const chart = '<section class="sea-card"><h3>' + t.seaDiveLog + '<span class="num">' + t.tokensUnit(tokens(overview.last30.tokens)) + ' · ' + money(overview.last30.cost) + '</span></h3>' +
-    '<div class="dives">' + dives + '</div><div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div>' +
+    '<div class="dive-sea">' + depthScale + '<div class="dives">' + dives + '</div></div><div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div>' +
     '<small>' + t.seaDeepest(shortDay(deepest.day), tokens(totalOf(deepest))) + '</small></section>'
 
   const activity = overview.activity
