@@ -1534,7 +1534,7 @@ function settingsWindow(overview) {
 function seaActivity(overview) {
   const lifetime = overview.account?.lifetime
   const gauge = (label, totals) => '<div class="log-gauge"><small>' + label + '</small><b class="num">' + tokens(totals.tokens) + '</b><span class="num">' + money(totals.cost) + '</span></div>'
-  const gauges = '<section class="sea-card log-gauges">' + gauge(t.today, overview.today) + gauge(t.thisWeek, overview.week) + gauge(t.thisMonth, overview.month) +
+  const gauges = '<section class="sea-card log-card log-gauges">' + gauge(t.today, overview.today) + gauge(t.thisWeek, overview.week) + gauge(t.thisMonth, overview.month) +
     (lifetime ? gauge(t.lifetime, lifetime) : '') + '</section>'
 
   const days = overview.recent
@@ -1555,16 +1555,18 @@ function seaActivity(overview) {
   const legend = order.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : '<span></span>'
   // A depth gauge down the left: the surface, half the deepest day and the deepest, in tokens.
   const depthScale = '<div class="dive-depth num"><span>0</span><span>' + tokens(peak / 2) + '</span><span>' + tokens(peak) + '</span></div>'
-  const chart = '<section class="sea-card"><h3>' + t.seaDiveLog + '<span class="num">' + t.tokensUnit(tokens(overview.last30.tokens)) + ' · ' + money(overview.last30.cost) + '</span></h3>' +
+  const chart = '<section class="sea-card log-card"><h3>' + t.seaDiveLog + '<span class="num">' + t.tokensUnit(tokens(overview.last30.tokens)) + ' · ' + money(overview.last30.cost) + '</span></h3>' +
     '<div class="dive-sea">' + depthScale + '<div class="dives">' + dives + '</div></div><div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div>' +
     '<small>' + t.seaDeepest(shortDay(deepest.day), tokens(totalOf(deepest))) + '</small></section>'
 
   const activity = overview.activity
+  // Each record has a sea creature of this skin: a dolphin for the best day, the blue whale for the best week, an orca for the streak.
+  const creature = (level) => '<img src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">'
   const record = (icon, title, value, detail) => '<div class="log-record"><span>' + icon + '</span><div><b>' + title + '</b><small>' + detail + '</small></div><b class="num">' + value + '</b></div>'
-  const records = activity ? '<section class="sea-card"><h3>' + t.seaRecords + '</h3>' +
-    (activity.bestDay ? record('🌊', t.recordDay, tokens(activity.bestDay.tokens), esc(shortDay(activity.bestDay.day)) + ' · ' + money(activity.bestDay.cost)) : '') +
-    (activity.bestWeek ? record('🐋', t.recordWeek, tokens(activity.bestWeek.tokens), esc(shortDay(activity.bestWeek.week)) + ' · ' + money(activity.bestWeek.cost)) : '') +
-    record('🫧', t.recordStreak, count(activity.longestStreak) + t.daysUnit(activity.longestStreak), t.seaDives(count(activity.streak), count(activity.longestStreak))) + '</section>' : ''
+  const records = activity ? '<section class="sea-card log-card"><h3>' + t.seaRecords + '</h3>' +
+    (activity.bestDay ? record(creature(3), t.recordDay, tokens(activity.bestDay.tokens), esc(shortDay(activity.bestDay.day)) + ' · ' + money(activity.bestDay.cost)) : '') +
+    (activity.bestWeek ? record(creature(6), t.recordWeek, tokens(activity.bestWeek.tokens), esc(shortDay(activity.bestWeek.week)) + ' · ' + money(activity.bestWeek.cost)) : '') +
+    record(creature(4), t.recordStreak, count(activity.longestStreak) + t.daysUnit(activity.longestStreak), t.seaDives(count(activity.streak), count(activity.longestStreak))) + '</section>' : ''
 
   const total = Math.max(1, overview.last30.tokens)
   const menu = overview.topModels.slice(0, 5).map((model, index) => {
@@ -1572,7 +1574,7 @@ function seaActivity(overview) {
     return '<div class="menu-row"><span class="menu-place num">' + (index + 1) + '</span><strong title="' + esc(model.model) + '">' + esc(model.model) + '</strong>' +
       '<div class="tank-bar"><i style="width:' + share + '%;background:' + familyColor(model.family) + '"></i></div><span class="num">' + tokens(model.tokens) + '</span><small class="num">' + Math.round(share) + '%</small></div>'
   }).join('')
-  const menuCard = '<section class="sea-card"><h3>' + t.seaMenu + '</h3>' + (menu || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
+  const menuCard = '<section class="sea-card log-card"><h3>' + t.seaMenu + '</h3>' + (menu || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
   return gauges + chart + records + menuCard + skillsCard(overview)
 }
 
@@ -1663,7 +1665,7 @@ function skillsCard(overview) {
       '<button type="button" class="skill-hide" data-action="skill-hide" data-value="' + esc(skill.name) + '" title="' + esc(t.skillHide) + '" aria-label="' + esc(t.skillHide + ': ' + skill.name) + '">' + icon('eyeOff', 13) + '</button></div>'
   }).join('')
   const filter = segmented('skill-service', [['all', t.skillsAll], ['claude', logoOf('claude') + 'Claude'], ['codex', logoOf('codex') + 'Codex']], service)
-  const card = whale() ? 'sea-card' : 'card'
+  const card = whale() ? 'sea-card log-card' : 'card'
   const heading = whale() ? 'h3' : 'h2'
   // The skills left out, and a way to bring each back.
   const hiddenList = hidden.length === 0 ? '' : '<div class="skills-hidden"><button type="button" class="skills-hidden-toggle" data-action="skills-hidden" aria-expanded="' + state.showHiddenSkills + '">' +
