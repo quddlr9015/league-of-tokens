@@ -216,15 +216,20 @@ const TIERS = [
   { id: 'emerald', top: 0.22 }, { id: 'diamond', top: 0.12 }, { id: 'master', top: 0.06 }, { id: 'grandmaster', top: 0.03 }, { id: 'challenger', top: 0.01 }
 ]
 /**
- * Pace keeps the same ten tiers underneath but shows them two at a time, as five runners from Warm-up to Ultrarunner,
- * each with its own badge (skins/levels/<n>.png) and colour (--level-<n>). Small, a level is five bars filled up to it.
+ * The new skins keep the same ten tiers underneath but show them as fewer levels, each starting at a tier:
+ * Pace as five runners from Warm-up to Ultrarunner (two tiers each; small, a level is five bars filled up to it),
+ * the whale skins as six sea creatures from Shrimp to Blue whale. Each level has its own picture and colour (--level-<n>).
  */
+const LEVEL_STARTS = { pace: [0, 2, 4, 6, 8], 'whale-doodle': [0, 2, 4, 6, 7, 9], 'whale-sticker': [0, 2, 4, 6, 7, 9] }
 const pace = () => state.prefs.skin === 'pace'
-const paceLevel = (tier) => Math.floor(tier / 2)
+const whale = () => state.prefs.skin.startsWith('whale')
+const levels = () => LEVEL_STARTS[state.prefs.skin] ?? null
+/** The level a tier is in, in the skin shown (Classic: the tier itself). */
+const paceLevel = (tier) => (levels() ? levels().findLastIndex((start) => tier >= start) : tier)
 /** The first tier of the level a tier is in, and the first tier of the next level (past the last one: TIERS.length). */
-const levelStart = (tier) => (pace() ? tier - (tier % 2) : tier)
-const nextLevel = (tier) => (pace() ? levelStart(tier) + 2 : tier + 1)
-const tierColor = (tier) => (pace() ? 'var(--level-' + paceLevel(tier) + ')' : 'var(--tier-' + TIERS[tier].id + ')')
+const levelStart = (tier) => (levels() ? levels()[paceLevel(tier)] : tier)
+const nextLevel = (tier) => (levels() ? levels()[paceLevel(tier) + 1] ?? TIERS.length : tier + 1)
+const tierColor = (tier) => (levels() ? 'var(--level-' + paceLevel(tier) + ')' : 'var(--tier-' + TIERS[tier].id + ')')
 /** The lowest place a tier reaches on a board of 'participants'; first place always reaches every tier. */
 const tierCutoff = (tier, participants) => Math.max(1, Math.floor(TIERS[tier].top * participants))
 const tierOf = (rank, participants) => TIERS.findLastIndex((_, tier) => rank <= tierCutoff(tier, participants))
@@ -242,12 +247,12 @@ function seasonTier(monthTokens, rank, season) {
   if (byTokens < DIAMOND || !rank) return byTokens
   return Math.max(DIAMOND, tierOf(rank, season.participants))
 }
-/** Classic keeps the ranked-game names; Pace names its five levels. */
-const tierName = (tier) => (pace() ? t.paceLevels[paceLevel(tier)] : t.tierNames[tier])
+/** Classic keeps the ranked-game names; Pace and the whale skins name their levels. */
+const tierName = (tier) => (whale() ? t.whaleLevels : pace() ? t.paceLevels : t.tierNames)[paceLevel(tier)]
 
 /** A tier's emblem; null draws the unranked one. */
 /** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
-const SKINS = [['classic', 'Classic'], ['pace', 'Pace']]
+const SKINS = [['classic', 'Classic'], ['pace', 'Pace'], ['whale-sticker', 'Whale Sticker'], ['whale-doodle', 'Whale Doodle']]
 const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '/' + id + '.png' : 'skins/' + folder + '/' + id + '.svg')
 
 function emblem(tier, size, className = '') {
@@ -257,7 +262,9 @@ function emblem(tier, size, className = '') {
     return '<span class="level-bars' + (className ? ' ' + className : '') + '" style="--level:var(--level-' + Math.max(0, level) + ')" aria-hidden="true">' +
       [0, 1, 2, 3, 4].map((step) => '<i' + (step <= level ? ' class="on"' : '') + '></i>').join('') + '</span>'
   }
-  const src = pace() ? 'skins/levels/' + (tier === null ? 0 : paceLevel(tier)) + '.png' : skinPicture('tiers', id)
+  // The whale skins draw each level's creature; small, it stands in for the tier's mark.
+  const folder = whale() ? 'skins/' + state.prefs.skin + '/' : 'skins/levels/'
+  const src = levels() ? folder + (tier === null ? 0 : paceLevel(tier)) + '.png' : skinPicture('tiers', id)
   return '<img class="emblem' + (tier === null ? ' unranked' : '') + (className ? ' ' + className : '') + '" src="' + src + '" width="' + size + '" height="' + size + '" alt="">'
 }
 

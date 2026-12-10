@@ -198,3 +198,32 @@ html[data-skin="pace"]:not(.dark):not([data-theme="dark"]), html[data-skin="pace
 .level-bars i:nth-child(5) { height: 11px; }
 .level-bars i.on { background: var(--level); }
 html[data-skin="pace"] .tier-row .emblem, html[data-skin="pace"] .profile .emblem.ghost { border-radius: 22%; }
+/* Whale skins: a light, playful sea. Ocean blue, round corners, the level's creature as its mark; the two differ in line. */
+html[data-skin^="whale"] {
+  --page: #0B1B2B; --surface: #10263A; --card: #163049; --border: #22415E; --edge: #1A3651;
+  --fg: #EEF6FF; --fg-2: #BFD3E6; --muted-fg: #8FA8C0; --tint: rgb(255 255 255 / 0.05); --track: #1C3954;
+  --hero: linear-gradient(180deg, #11304A, var(--page));
+  --accent: #5BB8FF; --accent-hover: #47ABFA; --accent-text: #8ACDFF; --accent-soft: rgb(91 184 255 / 0.16); --on-accent: #062033;
+  --radius: 16px; --display: "Inter", "Pretendard", sans-serif;
+  --level-0: #FF9A85; --level-1: #7FB2E5; --level-2: #F2C14E; --level-3: #6FC3FF; --level-4: #C9D3DD; --level-5: #4F8DFF;
+}
+html[data-skin^="whale"]:not(.dark):not([data-theme="dark"]), html[data-skin^="whale"][data-theme="light"] {
+  --page: #F2F8FD; --surface: #FFFFFF; --card: #EAF3FB; --border: #D5E5F2; --edge: #E3EEF7; --track: #DCEAF5;
+  --fg: #10273D; --fg-2: #3E5A74; --muted-fg: #6A8299; --tint: rgb(16 39 61 / 0.04);
+  --hero: linear-gradient(180deg, #FFFFFF, var(--page));
+  --accent: #2F8CE6; --accent-hover: #1F7DD8; --accent-text: #1B6FC0; --accent-soft: rgb(47 140 230 / 0.12); --on-accent: #FFFFFF;
+  --level-0: #E06A55; --level-1: #4A7FB5; --level-2: #B8860B; --level-3: #2E8FD6; --level-4: #4A5866; --level-5: #2563EB;
+}
+html[data-skin^="whale"] main > section, html[data-skin^="whale"] .notice { border-radius: var(--radius); }
+html[data-skin^="whale"] .tab[aria-selected="true"] { color: var(--accent-text); }
+html[data-skin^="whale"] .profile .avatar, html[data-skin^="whale"] .trow .avatar { border-radius: 12px; }
+/* The level's creature: small next to a name, large behind the profile. */
+html[data-skin^="whale"] .tier-label .emblem { width: 20px; height: 20px; object-fit: contain; }
+html[data-skin^="whale"] .profile .emblem.ghost { opacity: 0.22; width: 150px; height: 150px; inset: -10px -18px auto auto; object-fit: contain; }
+html[data-skin^="whale"] .tier-row .emblem { object-fit: contain; }
+html[data-skin^="whale"] .trophy b { color: var(--fg); }
+/* Sticker: soft and puffy. Doodle: a marker outline on cards and buttons. */
+html[data-skin="whale-sticker"] main > section { box-shadow: 0 2px 0 var(--border); }
+html[data-skin="whale-doodle"] main > section, html[data-skin="whale-doodle"] .notice, html[data-skin="whale-doodle"] .button, html[data-skin="whale-doodle"] .segmented { border: 2px solid var(--fg); }
+html[data-skin="whale-doodle"] { --radius: 14px 18px 15px 17px; }
+html[data-skin="whale-doodle"] .tab[aria-selected="true"]::after { border-bottom-width: 3px; border-radius: 3px; }
