@@ -235,7 +235,7 @@ const TIERS = [
  * then Silver, Gold, Platinum and Emerald, Diamond, Master and Grandmaster, Challenger). Each level has its own picture
  * and colour (--level-<n>).
  */
-const LEVEL_STARTS = { pace: [0, 2, 4, 6, 8], 'whale-doodle': [0, 2, 3, 4, 6, 7, 9], 'whale-sticker': [0, 2, 3, 4, 6, 7, 9] }
+const LEVEL_STARTS = { pace: [0, 2, 4, 6, 8], 'whale-sticker': [0, 2, 3, 4, 6, 7, 9] }
 const pace = () => state.prefs.skin === 'pace'
 const whale = () => state.prefs.skin.startsWith('whale')
 const levels = () => LEVEL_STARTS[state.prefs.skin] ?? null
@@ -267,7 +267,7 @@ const tierName = (tier) => (whale() ? t.whaleLevels : pace() ? t.paceLevels : t.
 
 /** A tier's emblem; null draws the unranked one. */
 /** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
-const SKINS = [['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Ocean Sticker'], ['whale-doodle', 'Ocean Doodle']]
+const SKINS = [['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Ocean']]
 const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '/' + id + '.png' : 'skins/' + folder + '/' + id + '.svg')
 
 function emblem(tier, size, className = '') {
@@ -2332,7 +2332,8 @@ if (saved && typeof saved === 'object') Object.assign(state.prefs, saved)
 // Someone who last looked at the countries' board or one country's people, both left out for now, opens on everyone.
 if (state.prefs.scope === 'countries') state.prefs.scope = 'people'
 state.prefs.country = 'all'
-// Ember and Signal were tried and taken out; someone on one of them goes on to Pace, the other new skin.
+// Ocean Doodle was taken out; its people go on to Ocean, the same creatures. Ember and Signal, tried before, go on to Pace.
+if (state.prefs.skin === 'whale-doodle') state.prefs.skin = 'whale-sticker'
 if (!SKINS.some(([id]) => id === state.prefs.skin)) state.prefs.skin = 'pace'
 seenPlaces = (await orca.storage.get(SEEN_KEY).catch(() => null)) ?? {}
 applyTheme()

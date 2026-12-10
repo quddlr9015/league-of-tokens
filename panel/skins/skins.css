@@ -213,11 +213,8 @@ html[data-skin^="whale"] .tier-label .emblem { width: 20px; height: 20px; object
 html[data-skin^="whale"] .profile .emblem.ghost { opacity: 0.22; width: 150px; height: 150px; inset: -10px -18px auto auto; object-fit: contain; }
 html[data-skin^="whale"] .tier-row .emblem { object-fit: contain; }
 html[data-skin^="whale"] .trophy b { color: var(--fg); }
-/* Sticker: soft and puffy. Doodle: a marker outline on cards and buttons. */
+/* Ocean: soft and puffy. */
 html[data-skin="whale-sticker"] main > section { box-shadow: 0 2px 0 var(--border); }
-html[data-skin="whale-doodle"] main > section, html[data-skin="whale-doodle"] .notice, html[data-skin="whale-doodle"] .button, html[data-skin="whale-doodle"] .segmented { border: 2px solid var(--fg); }
-html[data-skin="whale-doodle"] { --radius: 14px 18px 15px 17px; }
-html[data-skin="whale-doodle"] .tab[aria-selected="true"]::after { border-bottom-width: 3px; border-radius: 3px; }
 /* Whale skins, today (as the mockup): the sea from edge to edge, cards with an ink outline over it. */
 html[data-skin^="whale"] main > section.sea-full { margin: -12px -12px 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .sea-water { position: relative; height: 230px; overflow: hidden;
