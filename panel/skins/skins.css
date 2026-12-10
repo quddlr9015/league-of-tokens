@@ -227,3 +227,30 @@ html[data-skin="whale-sticker"] main > section { box-shadow: 0 2px 0 var(--borde
 html[data-skin="whale-doodle"] main > section, html[data-skin="whale-doodle"] .notice, html[data-skin="whale-doodle"] .button, html[data-skin="whale-doodle"] .segmented { border: 2px solid var(--fg); }
 html[data-skin="whale-doodle"] { --radius: 14px 18px 15px 17px; }
 html[data-skin="whale-doodle"] .tab[aria-selected="true"]::after { border-bottom-width: 3px; border-radius: 3px; }
+/* Whale skins, today: the sea your creature swims in, then today's meal and the next change. */
+.sea { padding: 0 !important; overflow: hidden; }
+.sea-water { position: relative; height: 210px; overflow: hidden;
+  background: radial-gradient(circle at 12px -2px, var(--surface) 12px, transparent 12.5px) 0 0 / 36px 18px repeat-x, linear-gradient(180deg, #BFE6FF 0%, #7CC4F0 40%, #3C8FD0 80%, #2A6FB0 100%); }
+html[data-skin^="whale"].dark:not([data-theme="light"]) .sea-water, html[data-skin^="whale"][data-theme="dark"] .sea-water {
+  background: radial-gradient(circle at 12px -2px, var(--surface) 12px, transparent 12.5px) 0 0 / 36px 18px repeat-x, linear-gradient(180deg, #2C6FA6 0%, #1D5486 45%, #123A63 100%); }
+.sea-me { position: absolute; left: 50%; top: 58%; width: 132px; height: 132px; object-fit: contain; transform: translate(-30%, -50%); animation: sea-bob 3.2s ease-in-out infinite; }
+.sea-food { position: absolute; left: 9%; top: 70%; width: 26px; animation: sea-bob 2.4s ease-in-out infinite reverse; }
+.sea-food.two { left: auto; right: 10%; top: 48%; width: 20px; animation-duration: 2.9s; }
+.sea-say { position: absolute; left: 12px; top: 26px; max-width: 168px; padding: 7px 10px; border: 2px solid #10273D; border-radius: 14px; background: #fff; color: #10273D; font-size: 12.5px; font-weight: 800; line-height: 1.35; }
+.sea-floor { position: absolute; left: -10%; right: -10%; bottom: -16px; height: 34px; border-radius: 50%; background: #E8D7A8; border-top: 2px solid rgb(16 39 61 / 0.35); }
+.bubble { position: absolute; bottom: 20px; width: 10px; height: 10px; border: 2px solid rgb(255 255 255 / 0.85); border-radius: 50%; animation: sea-rise 4.2s linear infinite; }
+.bubble:nth-child(2n) { width: 7px; height: 7px; animation-duration: 3.4s; }
+.sea-meal { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.sea-meal > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.sea-meal small { color: var(--muted-fg); font-size: 11.5px; font-weight: 700; }
+.sea-meal .big { font-size: 34px; font-weight: 900; line-height: 1.05; color: var(--accent-text); }
+.sea-next { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; text-align: right; }
+.sea-next span { display: flex; align-items: center; gap: 4px; color: var(--muted-fg); font-weight: 800; }
+.sea-next img { width: 36px; height: 36px; object-fit: contain; }
+@keyframes sea-bob { 50% { transform: translate(-30%, calc(-50% - 7px)) rotate(-3deg); } }
+.sea-food { --x: 0; } .sea-food { animation-name: sea-food; }
+@keyframes sea-food { 50% { transform: translateY(-6px); } }
+@keyframes sea-rise { from { transform: translateY(0); opacity: 0.9; } to { transform: translateY(-170px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sea-me, .sea-food, .bubble { animation: none; } }
+/* The sea already shows the creature and the way to the next one, so the profile above it leaves them out. */
+html[data-skin^="whale"] .profile .emblem.ghost, html[data-skin^="whale"] .profile .progress { display: none; }
