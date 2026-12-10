@@ -708,7 +708,10 @@ function change(entry) {
  * Someone with the app open now has a dot on their picture.
  */
 function rankRow(entry, me, amount, lane = null) {
-  const face = '<span class="face' + (entry.online ? ' online" title="' + t.onlineNow : '') + '">' + avatar(entry.login, 28, pictureOf(entry)) + '</span>'
+  // In the whale skins each person's sea creature for their level rides on their picture's corner.
+  const level = tierFor(entry.login) === null ? 0 : paceLevel(tierFor(entry.login))
+  const buddy = whale() ? '<img class="buddy" src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">' : ''
+  const face = '<span class="face' + (entry.online ? ' online" title="' + t.onlineNow : '') + '">' + avatar(entry.login, 28, pictureOf(entry)) + buddy + '</span>'
   const movement = 'previousRank' in entry ? change(entry) : ''
   if (lane) {
     const today = lane.today(entry.login)
@@ -721,7 +724,9 @@ function rankRow(entry, me, amount, lane = null) {
       '<small>' + tierLabel(tierFor(entry.login)) + movement + '</small></span></span>' +
       '<span class="val num">' + amount + pace + '</span><span class="val cost num">' + money(entry.cost) + '</span></div>'
   }
-  const place = entry.rank && entry.rank <= 3 ? trophy(entry.rank) : (entry.rank ?? '–')
+  // The whale skins' top three are gold, silver and bronze pearls; the others are bubbles.
+  const podium = entry.rank && entry.rank <= 3
+  const place = podium && whale() ? '<span class="pearl p' + entry.rank + '"><b>' + entry.rank + '</b></span>' : podium ? trophy(entry.rank) : (entry.rank ?? '–')
   return '<div class="trow' + (entry.login === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
     '<span class="who">' + face + '<span class="who-text"><strong>' + esc(entry.login) +
     (entry.login === me ? '<span class="you">' + t.you + '</span>' : '') + '</strong>' +
@@ -777,7 +782,7 @@ function rankTable(board, me) {
   const mine = board.mine
   const rank = mine?.rank ?? null
   const summary = state.boardPage === null
-  const head = '<div class="thead"><span>#</span><span>' + t.colPlayer + '</span><span>' + t.tokens + '</span><span>' + t.cost + '</span></div>'
+  const head = '<div class="thead"><span>#</span><span>' + (whale() ? t.whaleColPlayer : t.colPlayer) + '</span><span>' + t.tokens + '</span><span>' + t.cost + '</span></div>'
   // Pace's lanes need everyone's tokens today.
   const lanes = state.prefs.skin === 'pace' ? laneFacts(board, me) : null
   const row = (entry) => rankRow(entry, me, tokens(entry.tokens), lanes)
@@ -790,7 +795,7 @@ function rankTable(board, me) {
     return row(entry) + chase
   }
   // A board of one page shows whole in the summary too.
-  if (summary && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + zoned(board.entries, ownRow) + '</div>'
+  if (summary && board.participants <= PAGE_SIZE) return '<div class="rank-table">' + head + board.entries.map(ownRow).join('') + '</div>'
   if (summary && rank) {
     // Someone off the public boards is not among the lines; their own row goes in at their place.
     const account = state.overview.account
@@ -804,7 +809,7 @@ function rankTable(board, me) {
     const gap = hidden > 0 ? '<button class="trow see-all" data-action="board-page" data-value="0"><span>' + t.rankHidden(count(hidden)) + '</span>' + seeAll + '</button>' : ''
     const below = hidden > 0 ? '' : '<button class="trow see-all" data-action="board-page" data-value="0">' + seeAll + '</button>'
     const lane = whale() ? seaLane(near, rank) : ''
-    return lane + '<div class="rank-table">' + head + zoned(top, row) + gap + zoned(near, ownRow) + below + '</div>'
+    return lane + '<div class="rank-table">' + head + top.map(row).join('') + gap + near.map(ownRow).join('') + below + '</div>'
   }
   const pages = Math.max(1, Math.ceil(board.participants / PAGE_SIZE))
   const myPage = rank ? Math.floor((rank - 1) / PAGE_SIZE) : 0
@@ -820,25 +825,7 @@ function rankTable(board, me) {
     return back + '<div class="rank-table paged">' + head + '<div class="empty-text">…</div></div>' + pager(page, pages, rank ? myPage : null)
   }
   // The line above the board says how far the next one up is, so your row here does not.
-  return back + '<div class="rank-table paged">' + head + zoned(shown, row) + '</div>' + pager(page, pages, rank ? myPage : null)
-}
-
-/**
- * Board rows, and in the whale skins a band over each run of rows in the same level, so the board reads as the sea
- * from its depths up: "Blue whale zone", "Humpback zone"... Each list of rows starts with its band. Levels are this
- * month's, so the bands follow the board's order only on this month's board; other boards get none.
- */
-function zoned(entries, draw) {
-  if (!whale() || state.prefs.period !== 'month' || state.boardDate) return entries.map(draw).join('')
-  let last = null
-  return entries.map((entry) => {
-    const tier = tierFor(entry.login)
-    const level = tier === null ? 0 : paceLevel(tier)
-    const band = level === last ? '' : '<div class="trow zone" style="--level:var(--level-' + level + ')"><img src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">' +
-      '<span>' + t.seaZone(t.whaleLevels[level]) + '</span></div>'
-    last = level
-    return band + draw(entry)
-  }).join('')
+  return back + '<div class="rank-table paged">' + head + shown.map(row).join('') + '</div>' + pager(page, pages, rank ? myPage : null)
 }
 
 /** The whale skins' chase: you and the ones just ahead and behind, swimming in a strip of sea, and how far the one ahead is. */
