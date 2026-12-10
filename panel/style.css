@@ -687,3 +687,12 @@ html.dark:not([data-theme="light"]) .skin-card .for-light, html[data-theme="dark
 .brand .site-link { flex: none; }
 .brand:has(.header-gear) .site-link { padding: 5px 7px; font-size: 0; gap: 0; }
 .brand:has(.header-gear) .site-link .icon { width: 14px; height: 14px; }
+/* Settings window, skins: each skin a row with its light and dark cards. */
+.skin-pairs { display: flex; flex-direction: column; gap: 14px; }
+.skin-pair { display: grid; grid-template-columns: 150px repeat(2, minmax(0, 220px)); gap: 12px; align-items: start; }
+.skin-pair-name { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; }
+.skin-pair-name b { font-size: 15px; }
+.skin-pair-name small { font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
+.skin-pair .skin-card .skin-name { font-size: 12px; font-weight: 700; color: var(--fg-2); }
+html[data-skin^="whale"] .skin-pair-name { color: #10273D; }
+html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[data-skin^="whale"][data-theme="dark"] .skin-pair-name { color: #EEF6FF; }

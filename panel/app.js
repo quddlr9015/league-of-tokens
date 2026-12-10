@@ -1504,22 +1504,23 @@ function settingsWindow(overview) {
     : '<span class="win-nav-icon ' + id + '">' + icon(name, 15) + '</span>')
   const nav = sections.map(([id, name]) => '<button type="button" class="win-nav" data-action="window-section" data-value="' + id + '" aria-current="' + (id === section) + '">' +
     navIcon(id, name) + t.winSections[id] + '</button>').join('')
-  const cards = SKINS.map(([id, name]) =>
-    '<button type="button" class="skin-card" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
-    '<img class="for-dark" src="skins/previews/' + id + '-dark.png" alt=""><img class="for-light" src="skins/previews/' + id + '-light.png" alt="">' +
-    '<span class="skin-name">' + name + '</span><small>' + t.skinNotes[id] + '</small></button>').join('')
+  // Every skin in light and in dark, side by side: a card sets both. Following the system keeps the skin and lets
+  // the system pick light or dark; the card marked is the one showing now.
+  const dark = state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && document.documentElement.classList.contains('dark'))
+  const cards = SKINS.map(([id, name]) => '<div class="skin-pair"><div class="skin-pair-name"><b>' + name + '</b><small>' + t.skinNotes[id] + '</small></div>' +
+    [['light', t.themeLight], ['dark', t.themeDark]].map(([mode, label]) =>
+      '<button type="button" class="skin-card" data-action="skin-look" data-value="' + id + ':' + mode + '" aria-pressed="' + (id === state.prefs.skin && dark === (mode === 'dark')) + '">' +
+      '<img src="skins/previews/' + id + '-' + mode + '.png" alt=""><span class="skin-name">' + label + '</span></button>').join('') + '</div>').join('')
   const visibility = account ? '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     '</section>' + notice(t.privacyTitle, t.privacy) : signInCard(overview)
-  // Light or dark goes with the skin: the cards show each skin in the theme chosen above them.
-  const theme = '<section class="stack"><div class="setting"><div class="text"><div class="title">' + t.theme + '</div></div>' +
-    segmented('theme', [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]], state.prefs.theme) + '</div></section>'
+  const followSystem = '<section class="stack">' + setting('theme-follow', t.themeFollow, t.themeFollowDetail, state.prefs.theme === 'system') + '</section>'
   const content = {
     general: '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + languageSetting() + '</section>',
     menubar: menuBarGroup(overview),
-    skin: theme + '<div class="skin-cards wide">' + cards + '</div>',
+    skin: '<div class="skin-pairs">' + cards + '</div>' + followSystem,
     account: visibility,
     folders: foldersGroup(overview),
   }[section]
@@ -1898,6 +1899,18 @@ const ACTIONS = {
   tab: (value) => choose({ tab: value }),
   theme: (value) => {
     state.prefs.theme = value
+    applyTheme()
+    choose({})
+  },
+  // A skin card in the settings window picks the skin and light or dark together.
+  'skin-look': (value) => {
+    const [skin, mode] = value.split(':')
+    state.prefs.theme = mode
+    ACTIONS.skin(skin)
+  },
+  'theme-follow': () => {
+    const dark = document.documentElement.classList.contains('dark')
+    state.prefs.theme = state.prefs.theme === 'system' ? (dark ? 'dark' : 'light') : 'system'
     applyTheme()
     choose({})
   },
