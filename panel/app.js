@@ -59,6 +59,8 @@ const state = {
   /** This month's worldwide board, which sets everyone's tier; undefined until asked for, null when it failed. */
   season: undefined,
   seasonError: null,
+  /** Whether the board above is from before the last upload; it stays shown, so tiers do not blink, until the new one comes. */
+  seasonStale: false,
   /** The user's last three saved seasons, newest first ({ season: "YYYY-MM", rank, participants }), null until asked for. */
   pastMonths: null,
   prefs: {
@@ -1734,7 +1736,7 @@ function loadMissing() {
   if (!state.overview.account) return
   if (state.leagues === null && !loading.has('leagues')) void loadLeagues()
   // Tiers come from the worldwide board, so it is loaded whatever the tab shows.
-  if (state.season === undefined && !loading.has('season')) void loadSeason()
+  if ((state.season === undefined || state.seasonStale) && !loading.has('season')) void loadSeason()
   if (state.prefs.tab === 'usage' && state.pastMonths === null && !loading.has('months')) void loadPastMonths()
 }
 
@@ -1752,13 +1754,16 @@ async function loadLeagues() {
 /** This month's worldwide board, for the tiers. */
 async function loadSeason() {
   loading.add('season')
+  state.seasonStale = false
   try {
     state.season = await orca.plugin.request('board.get', { period: 'month', family: 'all', metric: 'tokens' })
     state.seasonError = null
   } catch (failure) {
-    // Null keeps it from being asked again on every redraw; a refresh or new upload clears it.
-    state.season = null
-    state.seasonError = failureText(failure)
+    // A board already shown stays; without one, null keeps it from being asked again on every redraw, until a refresh or new upload.
+    if (!state.season) {
+      state.season = null
+      state.seasonError = failureText(failure)
+    }
   }
   loading.delete('season')
   render()
@@ -1776,10 +1781,14 @@ async function loadPastMonths() {
   render()
 }
 
-/** This month's board changes with every upload, so it is asked for again. */
-function forgetRecords() {
-  state.season = undefined
+/**
+ * This month's board changes with every upload, so it is asked for again; the one shown stays until the new one comes.
+ * Another account's board is dropped at once.
+ */
+function forgetRecords(sameAccount = true) {
   state.seasonError = null
+  if (sameAccount && state.season) state.seasonStale = true
+  else state.season = undefined
 }
 
 /** Crops the middle square of an image file or loaded image to AVATAR_SIZE pixels and encodes it as WebP. */
@@ -2310,7 +2319,8 @@ orca.plugin.on('overview.changed', (overview) => {
     state.pastMonths = null
     loading.clear()
   }
-  if (previous?.account?.login !== overview.account?.login || previous?.uploadedAt !== overview.uploadedAt) forgetRecords()
+  if (previous?.account?.login !== overview.account?.login) forgetRecords(false)
+  else if (previous?.uploadedAt !== overview.uploadedAt) forgetRecords()
   render()
   if (previous?.account?.login !== overview.account?.login || previous?.uploadedAt !== overview.uploadedAt) void loadBoard()
 })
