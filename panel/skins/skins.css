@@ -269,7 +269,7 @@ html[data-skin^="whale"] { --level-0: #9FD8A0; --level-1: #FF9A85; --level-2: #7
 html[data-skin^="whale"]:not(.dark):not([data-theme="dark"]), html[data-skin^="whale"][data-theme="light"] { --level-0: #3E8F4A; --level-1: #E06A55; --level-2: #4A7FB5; --level-3: #2E8FD6; --level-4: #4A5866; --level-5: #3D6FB8; --level-6: #2563EB; }
 .sea-who button { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 /* Whale skins, ranking: the table is a column of water, bright at the top and deeper below, rows parted by small
-   waves, each person's sea creature on their picture, pearls for the top three, your row a sticker, sand at the bottom. */
+   waves, each person's sea creature on their picture, shells for the top three, your row a sticker, sand at the bottom. */
 html[data-skin^="whale"] .rank-table { position: relative; margin-top: 10px; padding-bottom: 30px; border-top: 0;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='30' viewBox='0 0 360 30' preserveAspectRatio='none'%3E%3Cpath d='M22 30 C18 22 28 18 22 8 M30 30 C34 20 26 14 32 4 M318 30 C322 22 312 16 320 6' fill='none' stroke='%2350B36B' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M0 18 Q45 10 90 17 T180 16 T270 18 T360 14 V30 H0Z' fill='%23F1DDB0'/%3E%3C/svg%3E") no-repeat bottom / 100% 30px, linear-gradient(180deg, #F6FCFF 0%, #DDF0FC 50%, #BEDFF5 100%); }
 html[data-skin^="whale"].dark:not([data-theme="light"]) .rank-table, html[data-skin^="whale"][data-theme="dark"] .rank-table { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='30' viewBox='0 0 360 30' preserveAspectRatio='none'%3E%3Cpath d='M22 30 C18 22 28 18 22 8 M30 30 C34 20 26 14 32 4 M318 30 C322 22 312 16 320 6' fill='none' stroke='%232F8F5B' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M0 18 Q45 10 90 17 T180 16 T270 18 T360 14 V30 H0Z' fill='%23324A5E'/%3E%3C/svg%3E") no-repeat bottom / 100% 30px, linear-gradient(180deg, #1A4670 0%, #123659 50%, #0B2643 100%); }
@@ -288,14 +288,20 @@ html[data-skin^="whale"] .trow .tier-label .emblem { display: none; }
 html[data-skin^="whale"] .face .buddy { position: absolute; right: -12px; bottom: -8px; width: 24px; height: 24px; object-fit: contain;
   filter: drop-shadow(1px 0 0 #fff) drop-shadow(-1px 0 0 #fff) drop-shadow(0 1px 0 #fff) drop-shadow(0 -1px 0 #fff); }
 html[data-skin^="whale"] .face.online::after { top: -3px; bottom: auto; right: -3px; }
-html[data-skin^="whale"] .trow .pos:not(:has(.pearl)) { display: grid; place-items: center; width: 28px; height: 28px; margin: 0 auto; border-radius: 50%; font-size: 12.5px;
+html[data-skin^="whale"] .trow .pos:not(:has(.shell)) { display: grid; place-items: center; width: 28px; height: 28px; margin: 0 auto; border-radius: 50%; font-size: 12.5px;
   background: radial-gradient(circle at 22% 20%, rgb(255 255 255 / 0.9) 0 1.5px, transparent 2px), color-mix(in srgb, #5BB8FF 16%, transparent); border: 1.5px solid color-mix(in srgb, #3FA3F5 55%, transparent); }
-html[data-skin^="whale"] .pearl { display: grid; place-items: center; width: 30px; height: 30px; margin: 0 auto; border: 2px solid #10273D; border-radius: 50%; box-shadow: 0 2px 0 #10273D; }
-html[data-skin^="whale"] .pearl b { font-size: 14px; font-weight: 900; color: #10273D; }
-html[data-skin^="whale"] .pearl.p1 { background: radial-gradient(circle at 26% 22%, #fff 0 2px, #FFF0B8 3.5px, #F5C84C 55%, #D69A1E 100%); }
-html[data-skin^="whale"] .pearl.p2 { background: radial-gradient(circle at 26% 22%, #fff 0 2px, #F4F8FC 3.5px, #C8D3DE 55%, #8F9DAD 100%); }
-html[data-skin^="whale"] .pearl.p3 { background: radial-gradient(circle at 26% 22%, #fff 0 2px, #FFE3CC 3.5px, #E8A06A 55%, #B66A35 100%); }
-html[data-skin^="whale"].dark:not([data-theme="light"]) .pearl, html[data-skin^="whale"][data-theme="dark"] .pearl { border-color: #0B1D30; box-shadow: 0 2px 0 rgb(0 0 0 / 0.4); }
+html[data-skin^="whale"] .shell { position: relative; display: block; width: 40px; height: 32px; margin: 0 -4px; --line: #fff; --line-width: 4.5px; }
+html[data-skin^="whale"] .shell svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 1px rgb(16 39 61 / 0.35)); }
+html[data-skin^="whale"] .shell .shell-body, html[data-skin^="whale"] .shell .shell-hinge { fill: var(--shell); stroke: var(--line); stroke-width: var(--line-width); stroke-linejoin: round; paint-order: stroke; }
+html[data-skin^="whale"] .shell .shell-hinge { stroke-width: calc(var(--line-width) * 0.7); }
+html[data-skin^="whale"] .shell .shell-ribs { fill: none; stroke: var(--rib); stroke-width: 1.8; stroke-linecap: round; opacity: 0.5; }
+html[data-skin^="whale"] .shell .shell-shine { fill: none; stroke: var(--shine); stroke-width: 2.6; stroke-linecap: round; opacity: 0.9; }
+html[data-skin^="whale"] .shell b { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-size: 15px; font-weight: 900; line-height: 1; color: #10273D; }
+html[data-skin^="whale"] .shell.s1 { --shell: #F5C84C; --rib: #C98A10; --shine: #FFF3C4; }
+html[data-skin^="whale"] .shell.s2 { --shell: #D3DCE6; --rib: #7D8B9B; --shine: #FFFFFF; }
+html[data-skin^="whale"] .shell.s3 { --shell: #EBA06A; --rib: #A85A25; --shine: #FFE1C8; }
+html[data-skin="whale-doodle"] .shell { --line: #1A1A1A; --line-width: 2.6px; }
+html[data-skin="whale-doodle"] .shell svg { filter: none; }
 html[data-skin^="whale"] .tier-label .emblem { width: 26px; height: 26px; }
 .sea-lane { margin: 10px 12px 0; border: 2px solid #10273D; border-radius: 16px; overflow: hidden; }
 html[data-skin^="whale"].dark:not([data-theme="light"]) .sea-lane, html[data-skin^="whale"][data-theme="dark"] .sea-lane { border-color: #BFD3E6; }
