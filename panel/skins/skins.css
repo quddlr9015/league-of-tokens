@@ -333,10 +333,6 @@ html[data-skin^="whale"] .sea-water, html[data-skin^="whale"].dark .sea-water, h
 @media (prefers-reduced-motion: reduce) { html[data-skin^="whale"] #app::after { animation: none; } }
 html[data-skin^="whale"] .sea-floor { display: none; }
 html[data-skin^="whale"] main > section.sea-meal { margin-top: -6px; }
-/* The scrollbar's track is the water; only a thin, see-through thumb shows. */
-html[data-skin^="whale"] { scrollbar-color: rgb(255 255 255 / 0.35) transparent; scrollbar-width: thin; }
-html[data-skin^="whale"]::-webkit-scrollbar { width: 8px; background: transparent; }
-html[data-skin^="whale"]::-webkit-scrollbar-track { background: transparent; }
-html[data-skin^="whale"]::-webkit-scrollbar-thumb { border-radius: 4px; background: rgb(255 255 255 / 0.35); }
-html[data-skin^="whale"]:not(.dark):not([data-theme="dark"]), html[data-skin^="whale"][data-theme="light"] { scrollbar-color: rgb(16 39 61 / 0.25) transparent; }
-html[data-skin^="whale"]:not(.dark):not([data-theme="dark"])::-webkit-scrollbar-thumb, html[data-skin^="whale"][data-theme="light"]::-webkit-scrollbar-thumb { background: rgb(16 39 61 / 0.25); }
+/* No scrollbar over the water: the page still scrolls, and with no bar taking room none is kept for it either. */
+html[data-skin^="whale"] { scrollbar-gutter: auto; scrollbar-width: none; }
+html[data-skin^="whale"]::-webkit-scrollbar { display: none; width: 0; height: 0; }
