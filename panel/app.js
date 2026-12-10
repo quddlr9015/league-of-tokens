@@ -726,7 +726,7 @@ function rankRow(entry, me, amount, lane = null) {
   }
   // The whale skins' top three are gold, silver and bronze shells with the place on them; the others are bubbles.
   const podium = entry.rank && entry.rank <= 3
-  const place = podium && whale() ? '<span class="shell s' + entry.rank + '" role="img" aria-label="' + entry.rank + '">' + SHELL + '<b class="num">' + entry.rank + '</b></span>'
+  const place = podium && whale() ? '<img class="shell" src="skins/' + state.prefs.skin + '/shell-' + entry.rank + '.png" alt="' + entry.rank + '">'
     : podium ? trophy(entry.rank) : (entry.rank ?? '–')
   return '<div class="trow' + (entry.login === me ? ' self' : '') + '"' + playerAction(entry) + '><span class="pos num">' + place + '</span>' +
     '<span class="who">' + face + '<span class="who-text"><strong>' + esc(entry.login) +
@@ -736,9 +736,6 @@ function rankRow(entry, me, amount, lane = null) {
 }
 
 /** Makes a row open that person's card. */
-/** A scallop shell, coloured by its class (gold, silver or bronze), for the whale skins' top three. */
-const SHELL = '<svg viewBox="-4 3 72 57" aria-hidden="true"><path class="shell-body" d="M29 50 L0.3 21.4 Q1.2 13.0 9.6 14.2 Q12.6 6.2 20.4 9.6 Q25.4 2.7 32.0 8.0 Q38.6 2.7 43.6 9.6 Q51.4 6.2 54.4 14.2 Q62.8 13.0 63.7 21.4 L35 50 Z"/><path class="shell-ribs" d="M18.1 28.5 L12.3 18.7 M24.8 25.7 L21.8 14.7 M32.0 24.7 L32.0 13.3 M39.2 25.7 L42.2 14.7 M45.9 28.5 L51.7 18.7"/><rect class="shell-hinge" x="23" y="48.5" width="18" height="7.5" rx="3.75"/><path class="shell-shine" d="M17 21 Q32 10 47 21"/></svg>'
-
 const playerAction = (entry) => ' data-action="player" data-value="' + esc(entry.login) + '" role="button" tabindex="0"'
 
 /**
