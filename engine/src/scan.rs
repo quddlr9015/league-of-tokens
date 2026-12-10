@@ -3,7 +3,7 @@
 //! it replaces, so an update picks up where the last scan stopped.
 use crate::pricing::{model_maker, Maker};
 use base64::Engine;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local};
 use memchr::memmem;
 use rayon::prelude::*;
 use regex::Regex;
@@ -44,6 +44,9 @@ struct Ledger {
     /// Shared git directories of those repositories.
     #[serde(default)]
     repos: Vec<String>,
+    /// How the rows' days are counted; a ledger counted another way is read again from the start.
+    #[serde(default)]
+    days: String,
     /// Size and modification time of each database last read whole (OpenCode), to skip unchanged ones.
     #[serde(default)]
     sources: HashMap<String, String>,
@@ -145,8 +148,9 @@ pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
 }
 
-pub fn utc_day(ms: i64) -> String {
-    DateTime::<Utc>::from_timestamp_millis(ms).map(|time| time.format("%Y-%m-%d").to_string()).unwrap_or_default()
+/// The day a moment falls on in this computer's time zone: a day is the person's own, wherever they are.
+pub fn local_day(ms: i64) -> String {
+    DateTime::from_timestamp_millis(ms).map(|time| time.with_timezone(&Local).format("%Y-%m-%d").to_string()).unwrap_or_default()
 }
 
 fn is_day(value: &str) -> bool {
@@ -218,9 +222,13 @@ fn count_text(value: &Value) -> String {
     }
 }
 
-/// The first ten characters of a timestamp string, which hold its day.
+/// The local day of a timestamp string; one without a time zone (a bare day) keeps its first ten characters.
 fn day_of(value: &Value) -> String {
-    value.as_str().map(|text| text.chars().take(10).collect()).unwrap_or_default()
+    let Some(text) = value.as_str() else { return String::new() };
+    match DateTime::parse_from_rfc3339(text) {
+        Ok(time) => time.with_timezone(&Local).format("%Y-%m-%d").to_string(),
+        Err(_) => text.chars().take(10).collect(),
+    }
 }
 
 /// A row for the ledger, or None when it has no tokens.
@@ -496,7 +504,7 @@ fn read_aside_session(path: &str, from: u64) -> FileRead {
             if message["role"] != "assistant" || !truthy(usage) {
                 return;
             }
-            let day = utc_day(timestamp as i64);
+            let day = local_day(timestamp as i64);
             if day.is_empty() {
                 return;
             }
@@ -579,7 +587,7 @@ fn read_opencode(ledger: &mut Ledger, modified_after: i64, cwds: &mut HashSet<St
         let model = text(model).filter(|name| !name.is_empty() && name != "0").unwrap_or_else(|| "opencode".into());
         let output = count(&tokens["output"]) + count(&tokens["reasoning"]);
         let key = format!("o|{}", text(id).unwrap_or_else(|| "null".into()));
-        if let Some((key, row)) = usage_row(key, utc_day(created), "opencode", model, input + cache_read + cache_write, [input, cache_read, cache_write, 0, output]) {
+        if let Some((key, row)) = usage_row(key, local_day(created), "opencode", model, input + cache_read + cache_write, [input, cache_read, cache_write, 0, output]) {
             add_row(&mut ledger.rows, key, row);
         }
     }
@@ -890,37 +898,18 @@ fn read_commits(git_dirs: &[String], since_day: &str) -> BTreeMap<String, Vec<St
     by_day
 }
 
-/// The herdr mod's ledger and file list use the same keys, so a first run can start from them instead of rereading every log.
-fn seed_from_herdr() -> Ledger {
-    let mut ledger = Ledger::default();
-    let read = |name: &str| fs::read_to_string(herdr_state_dir().join(name)).unwrap_or_default();
-    for line in read("ledger.tsv").lines() {
-        let field: Vec<&str> = line.split('\t').collect();
-        if field.len() != 11 {
-            continue;
-        }
-        let number = |index: usize| field[index].parse::<f64>().unwrap_or(0.0) as i64;
-        let row = (field[1].into(), field[2].into(), field[3].into(), number(4) as u8, number(5), number(6), number(7), number(8), number(9), number(10));
-        ledger.rows.insert(field[0].to_string(), row);
-    }
-    for line in read("files.tsv").lines() {
-        let field: Vec<&str> = line.split('\t').collect();
-        if let (Some(size), Some(path)) = (field.get(1), field.get(2)) {
-            if !path.is_empty() {
-                ledger.files.insert(path.to_string(), size.parse().unwrap_or(0));
-            }
-        }
-    }
-    ledger.repos = read("repos.txt").lines().filter(|line| !line.is_empty()).map(String::from).collect();
-    ledger
-}
 
 fn load_ledger() -> Ledger {
     let saved = fs::read(state_dir().join("ledger.json")).ok().and_then(|bytes| serde_json::from_slice::<Ledger>(&bytes).ok());
-    let mut ledger = saved.unwrap_or_else(seed_from_herdr);
+    // Ledgers from before kept UTC days, so they are read again from the start into local days.
+    let mut ledger = saved.filter(|ledger| ledger.days == LOCAL_DAYS).unwrap_or_default();
+    ledger.days = LOCAL_DAYS.to_string();
     shorten_codex_keys(&mut ledger);
     ledger
 }
+
+/// The ledger's days are the computer's local days.
+const LOCAL_DAYS: &str = "local";
 
 /// Older ledgers, and the herdr mod's, keep Codex keys in full; they become the short ones, so a request read again is still counted once.
 fn shorten_codex_keys(ledger: &mut Ledger) {
@@ -1011,7 +1000,7 @@ pub fn scan() -> io::Result<ScanResult> {
     }
     let mut ledger = load_ledger();
     let now = now_ms();
-    let since_day = utc_day(now - WINDOW_DAYS * DAY_MS);
+    let since_day = local_day(now - WINDOW_DAYS * DAY_MS);
     let modified_after = now - (WINDOW_DAYS + 1) * DAY_MS;
 
     let mut files = Vec::new();
@@ -1104,9 +1093,9 @@ pub fn scan() -> io::Result<ScanResult> {
     }
     // Codex files sit in a folder for the day their session started; older sessions rarely grow, and one that does is
     // read whole again, so only the last week's are kept ready to pick up.
-    let state_since = utc_day(now - 7 * DAY_MS);
+    let state_since = local_day(now - 7 * DAY_MS);
     ledger.codex_states.retain(|path, _| path_day(path).is_some_and(|started| started >= state_since));
-    let keep_day = utc_day(now - KEEP_DAYS * DAY_MS);
+    let keep_day = local_day(now - KEEP_DAYS * DAY_MS);
     ledger.rows.retain(|_, row| row.0 >= keep_day);
 
     save_ledger(&ledger)?;

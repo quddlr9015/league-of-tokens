@@ -142,7 +142,8 @@ const tokens = (value) => compact.format(value)
 const money = (value) => '$' + value.toLocaleString('en', { maximumFractionDigits: value >= 100 ? 0 : 2 })
 const count = (value) => value.toLocaleString(language)
 let relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
-const todayUtc = () => new Date().toISOString().slice(0, 10)
+// Days are the person's own: today in this computer's time zone, as YYYY-MM-DD.
+const localToday = () => new Date().toLocaleDateString('sv-SE')
 const shiftDay = (day, days) => new Date(Date.parse(day + 'T00:00:00Z') + days * DAY_MS).toISOString().slice(0, 10)
 const shortDay = (day) =>
   new Date(day + 'T00:00:00Z').toLocaleDateString(language, { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -323,7 +324,7 @@ function seasonStanding() {
   // Below Diamond a token threshold sets the tier, so the share of the board would only confuse it.
   const shareText = season.thresholds && tier < DIAMOND ? '' : ' · ' + t.topShare(share)
   const line = '<div class="standing"' + open + '>' + emblem(tier, 16) + '<b style="color:' + tierColor(tier) + '">' + tierName(tier) + '</b>' +
-    '<span class="muted">· ' + t.season(monthLong(todayUtc())) + ' <b class="num">' + rankText(mine.rank) + '</b>' + shareText + '</span>' + icon('right', 12) + '</div>'
+    '<span class="muted">· ' + t.season(monthLong(localToday())) + ' <b class="num">' + rankText(mine.rank) + '</b>' + shareText + '</span>' + icon('right', 12) + '</div>'
   const next = nextLevel(tier)
   if (next >= TIERS.length) return { line, progress: '' }
   const bar = (filled, goal, end) => '<div class="progress" style="--tier:' + tierColor(next) + ';--tier-dim:' + tierColor(tier) + '"><div class="progress-track"><i style="width:' + Math.min(1, filled) * 100 + '%"></i></div>' +
@@ -360,15 +361,15 @@ function tierTable() {
     '<span class="name" style="color:' + tierColor(tier) + '">' + tierName(tier) + '</span><span class="rule num">' + rule(tier) + '</span>' +
     (here ? '<span class="here">' + t.you + '</span>' : '') + '</div>'
   }).join('')
-  return '<div class="picker-backdrop"><div class="picker tier-table" role="dialog" aria-modal="true" aria-label="' + esc(t.tierTableTitle(monthLong(todayUtc()))) + '">' +
-    '<div class="picker-head">' + t.tierTableTitle(monthLong(todayUtc())) +
+  return '<div class="picker-backdrop"><div class="picker tier-table" role="dialog" aria-modal="true" aria-label="' + esc(t.tierTableTitle(monthLong(localToday()))) + '">' +
+    '<div class="picker-head">' + t.tierTableTitle(monthLong(localToday())) +
     '<button class="icon-button" data-action="overlay-close" aria-label="' + t.close + '">' + icon('close', 15) + '</button></div>' +
     '<div class="tier-rows">' + rows + '</div><p class="muted small">' + (season?.thresholds ? t.thresholdNote : t.tierRule) + '</p></div></div>'
 }
 
 /** Before signing in: this month's tokens, and that signing in gives a tier. */
 function tierCard(overview) {
-  return '<section class="card"><h2 title="' + esc(t.tierRule) + '">' + t.season(monthLong(todayUtc())) + '<small>' + t.globalLeague + '</small></h2>' +
+  return '<section class="card"><h2 title="' + esc(t.tierRule) + '">' + t.season(monthLong(localToday())) + '<small>' + t.globalLeague + '</small></h2>' +
     '<div class="tier">' + emblem(null, 44) + '<div><div class="tier-name muted">' + t.unrankedTier + '</div>' +
     '<div class="tier-sub">' + t.tokensUnit('<span class="num">' + tokens(overview.month.tokens) + '</span>') + '</div></div></div>' +
     '<p class="card-note">' + t.unrankedSignIn + '</p></section>'
@@ -522,7 +523,7 @@ function streakCard(overview) {
   const activity = overview.activity
   if (!activity) return ''
   const weekday = new Intl.DateTimeFormat(language, { weekday: 'narrow', timeZone: 'UTC' })
-  const today = todayUtc()
+  const today = localToday()
   const days = activity.week.map((day) => {
     const state = day.future ? ' future' : day.tokens > 0 ? ' on' : ''
     const title = shortDay(day.day) + (day.tokens > 0 ? ' · ' + t.tokensUnit(tokens(day.tokens)) : '')
@@ -606,7 +607,7 @@ function loginPrompt(overview) {
 const signedInWithGitHub = (account) => account.identities.length === 0 || account.identities.some((identity) => identity.provider === 'github')
 
 function periodLabel(board) {
-  if (board.periodTo >= todayUtc()) return { day: t.currentDay, week: t.currentWeek, month: t.currentMonth }[state.prefs.period]
+  if (board.periodTo >= localToday()) return { day: t.currentDay, week: t.currentWeek, month: t.currentMonth }[state.prefs.period]
   if (state.prefs.period === 'day') return shortDay(board.periodFrom)
   if (state.prefs.period === 'month') return monthName(board.periodFrom)
   return shortDay(board.periodFrom) + ' – ' + shortDay(board.periodTo)
@@ -771,10 +772,10 @@ function laneFacts(board, me) {
   const { period, family, scope } = state.prefs
   const league = scope === 'leagues' ? currentLeague()?.id : null
   let today = null
-  if (board.periodTo >= todayUtc() && period === 'day') today = board
-  else if (board.periodTo >= todayUtc()) {
+  if (board.periodTo >= localToday() && period === 'day') today = board
+  else if (board.periodTo >= localToday()) {
     // Asked for again after each upload, so today's figures keep up with the board's.
-    const key = [family, league, todayUtc(), state.overview.uploadedAt].join(':')
+    const key = [family, league, localToday(), state.overview.uploadedAt].join(':')
     if (state.todayBoard?.key !== key) void loadTodayBoard(key, family, league)
     today = state.todayBoard?.value ?? null
   }
@@ -870,7 +871,7 @@ function rankedCountries(countryBoard) {
 
 function countriesView(overview) {
   const { countryBoard, prefs } = state
-  const atCurrent = !countryBoard || countryBoard.periodTo >= todayUtc()
+  const atCurrent = !countryBoard || countryBoard.periodTo >= localToday()
   const parts = ['<div class="controls bare"><div class="line">' +
     '<div class="period"><button class="icon-button" data-action="prev" aria-label="' + t.previous + '"' + (countryBoard ? '' : ' disabled') + '>' + icon('left', 15) + '</button>' +
     '<span class="label">' + (countryBoard ? periodLabel(countryBoard) : '…') + '</span>' +
@@ -909,7 +910,7 @@ function familyDropdown() {
 /** A board with its filters, period controls and rows. */
 function boardSection(board, filters, note) {
   const { prefs } = state
-  const atCurrent = !board || board.periodTo >= todayUtc()
+  const atCurrent = !board || board.periodTo >= localToday()
   // One line: the filters, then the period's buttons between the arrows to earlier and later periods. Looking at an
   // earlier period, its button reads that period ("Nov 3", "November") instead of "Day" or "Month".
   const earlier = board && !atCurrent ? (prefs.period === 'week' ? shortDay(board.periodFrom) + '~' : periodLabel(board)) : null
@@ -1340,7 +1341,7 @@ function rankMoment() {
   const board = { people: state.board, leagues: state.leagueBoard }[prefs.scope]
   const rank = board?.mine?.rank
   const me = state.overview.account?.login
-  if (!rank || board.periodTo < todayUtc()) return
+  if (!rank || board.periodTo < localToday()) return
   const key = [prefs.scope, prefs.scope === 'leagues' ? currentLeague()?.id : '', prefs.period, prefs.family].join(':')
   if (lookedAt.has(key)) return
   lookedAt.add(key)

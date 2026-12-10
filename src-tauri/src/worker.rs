@@ -6,7 +6,7 @@ use crate::store::{Secrets, Store};
 use crate::texts::{compact, fill, match_language, texts_for, Texts};
 use chrono::{Datelike, NaiveDate};
 use lot_engine::pricing::{cost_micros, model_maker, normalize_model, Maker, MAKERS};
-use lot_engine::scan::{self, now_ms, utc_day, ScanResult, UsageRow};
+use lot_engine::scan::{self, now_ms, local_day, ScanResult, UsageRow};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -157,7 +157,7 @@ fn week_start(day: &str) -> String {
 
 /// The named makers ("other" is not one AI) used this month, from the local scan.
 fn explorer_of(scan: Option<&ScanResult>) -> Vec<Maker> {
-    let month = utc_day(now_ms())[..7].to_string();
+    let month = local_day(now_ms())[..7].to_string();
     let mut used = HashSet::new();
     for (day, data) in scan.map(|result| &result.days).into_iter().flatten() {
         if day.starts_with(&month) {
@@ -488,7 +488,8 @@ impl Worker {
     }
 
     fn load_account(&self, token: &str) -> Result<(), ApiError> {
-        let me = request("GET", "/v1/me?period=week&metric=tokens&lifetime=1", Some(token), None)?;
+        // The server's today is UTC; the week asked for is the one of the person's own today.
+        let me = request("GET", &format!("/v1/me?period=week&metric=tokens&lifetime=1&date={}", local_day(now_ms())), Some(token), None)?;
         let user = &me["user"];
         let settings = &me["settings"];
         let lifetime = &me["lifetime"];
@@ -529,7 +530,7 @@ impl Worker {
             self.lock().rival = None;
             return Ok(());
         };
-        let board = request("GET", "/v1/leaderboard?period=week&metric=tokens", None, None)?;
+        let board = request("GET", &format!("/v1/leaderboard?period=week&metric=tokens&date={}", local_day(now_ms())), None, None)?;
         let entries = board["entries"].as_array().cloned().unwrap_or_default();
         let at = |place: i64| entries.iter().find(|entry| entry["rank"].as_i64() == Some(place));
         let rival = json!({
@@ -575,7 +576,7 @@ impl Worker {
 
     /// Announces makers used for the first time this month; the first scan of a month only remembers.
     fn announce_new_makers(&self, used: &[Maker]) {
-        let month = utc_day(now_ms())[..7].to_string();
+        let month = local_day(now_ms())[..7].to_string();
         let seen = self.storage.get(EXPLORER_KEY);
         self.storage.set(EXPLORER_KEY, json!({ "month": month, "used": used.iter().map(|maker| maker.id()).collect::<Vec<_>>() }));
         if seen["month"] != month.as_str() {
@@ -602,10 +603,10 @@ impl Worker {
     pub fn overview(&self) -> Value {
         let state = self.lock();
         let now = now_ms();
-        let today_day = utc_day(now);
+        let today_day = local_day(now);
         let this_week = week_start(&today_day);
         let this_month = today_day[..7].to_string();
-        let since_30 = utc_day(now - 29 * DAY_MS);
+        let since_30 = local_day(now - 29 * DAY_MS);
         let mut ranges = [(0i64, 0f64, 0usize); 4];
         let mut per_day: HashMap<String, Map<String, Value>> = HashMap::new();
         let mut models: Vec<(String, Maker, i64, f64)> = Vec::new();
@@ -649,7 +650,7 @@ impl Worker {
         let totals = |(tokens, cost, commits): (i64, f64, usize)| json!({ "tokens": tokens, "cost": cost, "commits": commits });
         let recent: Vec<Value> = (0..30)
             .map(|index| {
-                let day = utc_day(now - (29 - index) * DAY_MS);
+                let day = local_day(now - (29 - index) * DAY_MS);
                 let families = per_day.remove(&day).unwrap_or_default();
                 json!({ "day": day, "families": families })
             })
@@ -777,8 +778,8 @@ impl Worker {
         };
         let sent = self.storage.get(UPLOADED_KEY);
         let now = now_ms();
-        let growing = [utc_day(now), utc_day(now - DAY_MS)];
-        let oldest = utc_day(now - UPLOAD_DAYS * DAY_MS);
+        let growing = [local_day(now), local_day(now - DAY_MS)];
+        let oldest = local_day(now - UPLOAD_DAYS * DAY_MS);
         let mut signatures = Map::new();
         let mut commit_room = MAX_COMMITS_PER_UPLOAD;
         let mut days = Vec::new();
@@ -787,8 +788,9 @@ impl Worker {
                 continue;
             }
             let data = UploadDay { usage: everything.usage.iter().filter(|row| accepted.contains(&row.provider)).collect(), commits: &everything.commits };
-            // "makers:" changes whenever the server starts keeping something new per day, so every day goes up once more.
-            let signature = format!("makers:{}", serde_json::to_string(&data).unwrap_or_default());
+            // The prefix changes whenever a day's meaning or what the server keeps per day changes, so every day goes up
+            // once more: "local:" since days became the computer's local days.
+            let signature = format!("local:{}", serde_json::to_string(&data).unwrap_or_default());
             let unchanged = sent[day.as_str()].as_str() == Some(signature.as_str());
             signatures.insert(day.clone(), signature.into());
             if !growing.contains(day) && unchanged {
@@ -934,9 +936,9 @@ impl Worker {
             family => family.to_string(),
         };
         let mut pairs = vec![("period", text("period")), ("family", family), ("metric", text("metric"))];
-        if !text("date").is_empty() {
-            pairs.push(("date", text("date")));
-        }
+        // Without a date, the current period is the one of the person's own today, not the server's UTC one.
+        let date = Some(text("date")).filter(|date| !date.is_empty()).unwrap_or_else(|| local_day(now_ms()));
+        pairs.push(("date", date));
         if !input["league"].is_null() {
             let path = format!("/v1/leagues/{}/board?{}", input["league"], query(&pairs));
             let reply = request("GET", &path, Some(&self.signed_in()?), None)?;
@@ -994,9 +996,8 @@ impl Worker {
 
     fn countries(&self, input: &Value) -> Result<Value, ApiError> {
         let mut pairs = vec![("period", input["period"].as_str().unwrap_or_default().to_string())];
-        if let Some(date) = input["date"].as_str().filter(|date| !date.is_empty()) {
-            pairs.push(("date", date.to_string()));
-        }
+        let date = input["date"].as_str().filter(|date| !date.is_empty()).map(String::from).unwrap_or_else(|| local_day(now_ms()));
+        pairs.push(("date", date));
         let reply = request("GET", &format!("/v1/countries?{}", query(&pairs)), None, None)?;
         let countries: Vec<Value> = reply["countries"]
             .as_array()
