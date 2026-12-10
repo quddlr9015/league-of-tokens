@@ -299,8 +299,10 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .lane-call, html[data-sk
 /* Whale skins: the panel is underwater. Bright water near the top, deeper and darker below, soft sun rays from the
    surface and a few bubbles drifting up behind the cards; the header and footer are the water's surface and the
    sea floor's glass. The cards stay solid so the text reads. */
-html[data-skin^="whale"] body { background: linear-gradient(180deg, #DDF1FF 0%, #A9D8F5 30%, #6FB3E3 65%, #4A92CC 100%) fixed; }
-html[data-skin^="whale"].dark:not([data-theme="light"]) body, html[data-skin^="whale"][data-theme="dark"] body { background: linear-gradient(180deg, #123A5E 0%, #0C2A47 40%, #081D33 75%, #051426 100%) fixed; }
+/* On the page itself, so the room kept for the scrollbar is water too. */
+html[data-skin^="whale"] { background: linear-gradient(180deg, #DDF1FF 0%, #A9D8F5 30%, #6FB3E3 65%, #4A92CC 100%) fixed; }
+html[data-skin^="whale"] body { background: none; }
+html[data-skin^="whale"].dark:not([data-theme="light"]), html[data-skin^="whale"][data-theme="dark"] { background: linear-gradient(180deg, #123A5E 0%, #0C2A47 40%, #081D33 75%, #051426 100%) fixed; }
 html[data-skin^="whale"] #app { position: relative; isolation: isolate; }
 html[data-skin^="whale"] #app::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
