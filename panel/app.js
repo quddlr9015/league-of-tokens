@@ -69,7 +69,10 @@ const state = {
     /** The look: 'classic' (style.css as it was) or one of the new skins (skins/skins.css). */
     skin: 'classic',
     /** Skills left out of the skills card, by name. */
-    hiddenSkills: []
+    hiddenSkills: [],
+    /** The whale skins' dive log: 7 or 30 days, in 'tokens' or 'cost'. */
+    diveDays: 30,
+    diveMeasure: 'tokens'
   },
   /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
   avatars: {},
@@ -1537,27 +1540,52 @@ function seaActivity(overview) {
   const gauges = '<section class="sea-card log-card log-gauges">' + gauge(t.today, overview.today) + gauge(t.thisWeek, overview.week) + gauge(t.thisMonth, overview.month) +
     (lifetime ? gauge(t.lifetime, lifetime) : '') + '</section>'
 
-  const days = overview.recent
-  const totalOf = (day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)
-  const peak = Math.max(1, ...days.map(totalOf))
-  const deepest = days.reduce((best, day) => (totalOf(day) > totalOf(best) ? day : best), days[0])
+  // The last 7 or 30 days, in tokens or in cost. Each day hangs from the surface as deep as that day's amount; a dashed
+  // line marks the average depth, and the days are named under the bars (weekdays for a week, each Monday for a month).
+  const span = state.prefs.diveDays
+  const inCost = state.prefs.diveMeasure === 'cost'
+  const days = overview.recent.slice(-span)
+  const amountOfUsage = (usage) => (usage ? (inCost ? usage.cost : usage.tokens) : 0)
+  const amountOf = (day) => Object.values(day.families).reduce((total, usage) => total + amountOfUsage(usage), 0)
+  const shown = (amount) => (inCost ? money(amount) : tokens(amount))
+  const peak = Math.max(inCost ? 0.01 : 1, ...days.map(amountOf))
+  const average = days.reduce((total, day) => total + amountOf(day), 0) / days.length
+  const deepest = days.reduce((best, day) => (amountOf(day) > amountOf(best) ? day : best), days[0])
   const order = overview.mix.map((part) => part.family)
+  const dateOf = (day) => new Date(day + 'T00:00:00Z')
+  const fullDay = (day) => dateOf(day).toLocaleDateString(language, { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' })
+  const costOf = (day) => Object.values(day.families).reduce((total, usage) => total + usage.cost, 0)
+  const tokensOf = (day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)
   const dives = days.map((day) => {
-    const total = totalOf(day)
-    const title = shortDay(day.day) + ' · ' + t.tokensUnit(tokens(total)) + ' · ' + money(Object.values(day.families).reduce((sum, usage) => sum + usage.cost, 0))
-    if (total === 0) return '<div class="dive empty" title="' + esc(title) + '"></div>'
-    const parts = order.filter((family) => day.families[family]?.tokens > 0).map((family) =>
-      '<span style="flex:' + day.families[family].tokens + ';--c:' + familyColor(family) + '"></span>').join('')
-    return '<div class="dive' + (day === deepest ? ' deepest' : '') + '" title="' + esc(title) + '"><i style="height:' + Math.max(4, (total / peak) * 100) + '%">' + parts + '</i>' +
+    const amount = amountOf(day)
+    const monday = span > 7 && dateOf(day.day).getUTCDay() === 1 ? ' monday' : ''
+    const tip = ' data-tip="' + esc(fullDay(day.day) + ' · ' + t.tokensUnit(tokens(tokensOf(day))) + ' · ' + money(costOf(day))) + '"'
+    if (amount === 0) return '<div class="dive empty' + monday + '"' + tip + '></div>'
+    const parts = order.filter((family) => amountOfUsage(day.families[family]) > 0).map((family) =>
+      '<span style="flex:' + amountOfUsage(day.families[family]) + ';--c:' + familyColor(family) + '"></span>').join('')
+    return '<div class="dive' + (day === deepest ? ' deepest' : '') + monday + '"' + tip + '><i style="height:' + Math.max(4, (amount / peak) * 100) + '%">' + parts + '</i>' +
       (day === deepest ? '<img src="skins/' + state.prefs.skin + '/6.png" alt="">' : '') + '</div>'
   }).join('')
+  // Under the bars: every weekday for a week; for a month, each Monday's date, so a bar's day can be counted from it.
+  const shortDate = (day) => dateOf(day).toLocaleDateString(language, { month: 'numeric', day: 'numeric', timeZone: 'UTC' }).replace(/\. /g, '/').replace(/\.$/, '')
+  const dayNames = days.map((day, index) => {
+    if (index === days.length - 1) return '<span class="today">' + t.todayAxis + '</span>'
+    if (span <= 7) return '<span>' + dateOf(day.day).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' }) + '</span>'
+    return dateOf(day.day).getUTCDay() === 1 && index < days.length - 3 ? '<span>' + shortDate(day.day) + '</span>' : '<span></span>'
+  }).join('')
   const mixTotal = Math.max(1, overview.mix.reduce((total, part) => total + part.tokens, 0))
-  const legend = order.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : '<span></span>'
-  // A depth gauge down the left: the surface, half the deepest day and the deepest, in tokens.
-  const depthScale = '<div class="dive-depth num"><span>0</span><span>' + tokens(peak / 2) + '</span><span>' + tokens(peak) + '</span></div>'
-  const chart = '<section class="sea-card log-card"><h3>' + t.seaDiveLog + '<span class="num">' + t.tokensUnit(tokens(overview.last30.tokens)) + ' · ' + money(overview.last30.cost) + '</span></h3>' +
-    '<div class="dive-sea">' + depthScale + '<div class="dives">' + dives + '</div></div><div class="axis"><span>' + shortDay(days[0].day) + '</span>' + legend + '<span>' + t.todayAxis + '</span></div>' +
-    '<small>' + t.seaDeepest(shortDay(deepest.day), tokens(totalOf(deepest))) + '</small></section>'
+  const legend = order.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : ''
+  // A depth gauge down the left: the surface, half the deepest day and the deepest.
+  const depthScale = '<div class="dive-depth num"><span>0</span><span>' + shown(peak / 2) + '</span><span>' + shown(peak) + '</span></div>'
+  const averageLine = average > 0 ? '<div class="dive-average" style="--depth:' + average / peak + '"><span class="num">' + t.seaAverage(shown(average)) + '</span></div>' : ''
+  const totals = days.reduce((sum, day) => ({ tokens: sum.tokens + tokensOf(day), cost: sum.cost + costOf(day) }), { tokens: 0, cost: 0 })
+  const resting = t.seaDeepest(shortDay(deepest.day), shown(amountOf(deepest)))
+  const chart = '<section class="sea-card log-card dive-card"><h3>' + t.seaDiveLog(span) + '<span class="num">' + t.tokensUnit(tokens(totals.tokens)) + ' · ' + money(totals.cost) + '</span></h3>' +
+    '<div class="dive-controls">' + segmented('dive-days', [['7', t.diveDays(7)], ['30', t.diveDays(30)]], String(span)) +
+    segmented('dive-measure', [['tokens', t.tokens], ['cost', t.cost]], inCost ? 'cost' : 'tokens') + '</div>' +
+    '<div class="dive-sea">' + depthScale + '<div class="dives" style="--days:' + span + '">' + dives + averageLine + '</div></div>' +
+    '<div class="dive-days" style="--days:' + span + '">' + dayNames + '</div>' +
+    '<div class="dive-foot"><small class="dive-readout num" data-rest="' + esc(resting) + '">' + esc(resting) + '</small>' + legend + '</div></section>'
 
   const activity = overview.activity
   // Each record has a sea creature of this skin: a dolphin for the best day, the blue whale for the best week, an orca for the streak.
@@ -2025,6 +2053,8 @@ const ACTIONS = {
     choose({})
   },
   period: (value) => chooseBoard({ period: value }),
+  'dive-days': (value) => choose({ diveDays: Number(value) }),
+  'dive-measure': (value) => choose({ diveMeasure: value }),
   'skill-service': (value) => { state.skillService = value; render() },
   'skill-hide': (name) => choose({ hiddenSkills: [...state.prefs.hiddenSkills, name] }),
   'skill-show': (name) => choose({ hiddenSkills: state.prefs.hiddenSkills.filter((hidden) => hidden !== name) }),
@@ -2149,6 +2179,16 @@ const ACTIONS = {
     return run('account.delete')
   }
 }
+
+// The dive log names the day under the pointer in its readout, and goes back to the deepest dive when the pointer leaves.
+document.addEventListener('mouseover', (event) => {
+  const readout = document.querySelector('.dive-readout')
+  if (!readout) return
+  const dive = event.target.closest?.('.dive[data-tip]')
+  readout.textContent = dive ? dive.dataset.tip : readout.dataset.rest
+  document.querySelector('.dive.pointed')?.classList.remove('pointed')
+  dive?.classList.add('pointed')
+})
 
 document.addEventListener('click', (event) => {
   // A click on the dimmed area around a window closes it.
