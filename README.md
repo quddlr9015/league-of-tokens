@@ -2,7 +2,7 @@
 
 ![League of Tokens](docs/cover.png)
 
-**[Download at leagueoftokens.kohanacloud.com](https://leagueoftokens.kohanacloud.com)** or from the [latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest): a notarized DMG for Apple silicon and Intel Macs, installers for Windows x64 and ARM, and an AppImage and a .deb for Linux x64 and ARM.
+**[Download at tokenmonster.app](https://tokenmonster.app)** or from the [latest release](https://github.com/quddlr9015/league-of-tokens/releases/latest): a notarized DMG for Apple silicon and Intel Macs, installers for Windows x64 and ARM, and an AppImage and a .deb for Linux x64 and ARM.
 
 AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the system tray (Windows, Linux). It began as the [League of Tokens Orca plugin](https://github.com/quddlr9015/ai-token-ranking), now discontinued, and shares its ranking server and accounts with the Herdr mod, so people on both appear on one leaderboard.
 

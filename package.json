@@ -6,7 +6,7 @@
   "description": "League of Tokens: AI token usage, cost and leaderboards in the menu bar (macOS) and system tray (Windows, Linux).",
   "license": "MIT",
   "author": "quddlr9015 <quddlr9015@users.noreply.github.com>",
-  "homepage": "https://leagueoftokens.kohanacloud.com",
+  "homepage": "https://tokenmonster.app",
   "repository": "https://github.com/quddlr9015/league-of-tokens",
   "scripts": {
     "build": "node scripts/build.mjs",

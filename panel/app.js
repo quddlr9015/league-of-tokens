@@ -23,8 +23,8 @@ const AVATAR_TEMPLATES = [
   'fox', 'cat', 'shiba', 'panda', 'rabbit', 'penguin', 'raccoon', 'tiger'
 ]
 /** Invite links open the server's invite page, which shows the code and how to join. */
-const INVITE_ORIGIN = 'https://leagueoftokens.kohanacloud.com/join/'
-const SITE_URL = 'https://leagueoftokens.kohanacloud.com/'
+const INVITE_ORIGIN = 'https://tokenmonster.app/join/'
+const SITE_URL = 'https://tokenmonster.app/'
 /** The plugin's page on Orca's site, whose Open in Orca button shows it in Orca with its Update button. */
 const PLUGIN_PAGE = 'https://orca.dev/plugins/quddlr9015/ai-token-ranking'
 /** The desktop app's own updater (absent in Orca), from app/bridge.js in the desktop app. */
