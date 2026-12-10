@@ -440,9 +440,7 @@ html[data-skin="pace"] .win-main > section, html[data-skin="pace"] .win-main > .
 html[data-skin="pace"] .win-main .group-title, html[data-skin="pace"] .win-main .mb-section { text-transform: uppercase; letter-spacing: 0.08em; }
 html[data-skin="pace"] .skin-card { border-radius: 6px; }
 html[data-skin="pace"] .skin-pair-name b { font-family: var(--display); text-transform: uppercase; font-size: 18px; }
-/* League of Tokens: the game's hextech teal as the accent, gold on the frames. */
-html:not([data-skin]) { --accent: #0AC8B9; --accent-hover: #09B3A6; --accent-text: #3FE0D2; --accent-soft: rgb(10 200 185 / 0.14); }
-html:not([data-skin]):not(.dark):not([data-theme="dark"]), html:not([data-skin])[data-theme="light"] { --accent: #0A8F86; --accent-hover: #087D75; --accent-text: #08756D; --accent-soft: rgb(10 143 134 / 0.10); }
+/* League of Tokens: gold for its big numbers. */
 html:not([data-skin]) .today-hero .big, html:not([data-skin]) .streak-count { color: var(--lot-gold); }
 /* Pace: its name as a wordmark where the app's logo would be. */
 .brand-pace { font-family: var(--display); font-weight: 700; font-style: italic; text-transform: uppercase; letter-spacing: -0.02em; font-size: 22px; line-height: 1; }

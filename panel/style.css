@@ -501,8 +501,9 @@ img.avatar { object-fit: cover; background: var(--card); }
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 100%; max-height: 260px; overflow: auto;
   display: flex; flex-direction: column; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow);
 }
-/* The language menu sits at the bottom of Settings, so it opens upward. */
-.setting .dropdown-menu { left: auto; right: 0; top: auto; bottom: calc(100% + 4px); }
+/* A menu in a settings row lines up with the row's right edge; it opens downward unless there is no room below. */
+.setting .dropdown-menu { left: auto; right: 0; }
+.dropdown-menu.up { top: auto; bottom: calc(100% + 4px); }
 .dropdown-menu button {
   display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 10px 6px 6px; border: 0; border-radius: 7px; background: none;
   color: var(--fg-2); font: inherit; font-size: 12.5px; text-align: left; white-space: nowrap; cursor: pointer;
@@ -703,8 +704,6 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[da
 .ob-skip { border: 0; background: none; color: var(--muted-fg); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .ob-hero { display: grid; place-items: center; margin: 18px 0 8px; }
 .ob-hero > img, .ob-hero .emblem { width: 88px; height: 88px; object-fit: contain; border-radius: 22px; }
-.ob h1 { margin: 10px 0 6px; font-size: 21px; line-height: 1.3; font-weight: 800; letter-spacing: -0.02em; text-align: center; }
-.ob-col > p { margin: 0 0 14px; color: var(--fg-2); font-size: 13.5px; line-height: 1.55; text-align: center; }
 .ob-box { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .ob-box-title { font-weight: 800; font-size: 13px; margin-bottom: 8px; }
 .ob-found { display: flex; gap: 8px; font-size: 13px; font-weight: 700; padding: 3px 0; }
@@ -729,3 +728,52 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[da
 .ob-box-note { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); color: var(--muted-fg); font-size: 12px; line-height: 1.5; }
 .ob-foot .button { min-width: 88px; justify-content: center; }
 .ob-foot .button.ghost { border: 1.5px solid var(--border); }
+/* First run, take two: the person's numbers, left aligned, large; no hero icon, no dots. */
+.ob-col { min-height: 100%; max-width: 360px; margin: 0 auto; display: flex; flex-direction: column; }
+.ob-top { display: flex; align-items: center; justify-content: space-between; min-height: 26px; margin-bottom: 28px; }
+.ob-step { font-size: 12px; font-weight: 800; color: var(--muted-fg); letter-spacing: 0.04em; }
+.ob-kicker { margin: 0 0 6px; color: var(--fg-2); font-size: 13px; font-weight: 700; text-align: left; }
+.ob-number { font-family: var(--display); font-size: 64px; font-weight: 800; line-height: 0.95; letter-spacing: -0.04em; color: var(--accent-text); text-align: left; }
+.ob-under { margin: 8px 0 22px; color: var(--fg-2); font-size: 13.5px; line-height: 1.5; text-align: left; }
+.ob-live { margin-left: 8px; padding: 2px 7px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-text); font-size: 11px; font-weight: 800; }
+.ob-fact { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.ob-fact span { color: var(--muted-fg); }
+.ob-fact b { font-weight: 800; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-col > h1 { margin: 0 0 16px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; text-align: left; }
+.ob-skin b { padding: 2px 2px 0; }
+.ob-end { margin-top: auto; padding-top: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ob-end small { flex: 1; color: var(--muted-fg); font-size: 11px; line-height: 1.45; }
+.ob-next { gap: 4px; }
+/* First run: a ranked game's placement, whatever the skin. Deep navy, a faint hex weave, gold rules and squared
+   gold-edged buttons; numbers in white, labels in gold capitals. */
+.ob { --ob-ink: #F0E6D2; --ob-gold: #C8AA6E; --ob-gold-dim: #785A28; --ob-navy: #0A1428;
+  background: radial-gradient(80% 50% at 50% 0%, rgb(200 170 110 / 0.10), transparent 70%),
+    repeating-linear-gradient(60deg, transparent 0 22px, rgb(200 170 110 / 0.05) 22px 23px),
+    repeating-linear-gradient(-60deg, transparent 0 22px, rgb(200 170 110 / 0.05) 22px 23px),
+    linear-gradient(180deg, #0B1830, var(--ob-navy) 60%, #050B16); color: var(--ob-ink); }
+.ob-top { padding-bottom: 12px; border-bottom: 1px solid var(--ob-gold-dim); position: relative; }
+.ob-top::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 9px; height: 9px; margin-left: -5px; transform: rotate(45deg); background: var(--ob-navy); border: 1px solid var(--ob-gold); }
+.ob-step, .ob-skip { color: var(--ob-gold); text-transform: uppercase; letter-spacing: 0.12em; font-size: 11px; font-weight: 800; }
+.ob-kicker { color: var(--ob-gold); text-transform: uppercase; letter-spacing: 0.1em; font-size: 12px; font-weight: 800; }
+.ob-number { color: #fff; font-size: 60px; font-weight: 700; letter-spacing: -0.02em; text-shadow: 0 2px 18px rgb(200 170 110 / 0.25); }
+.ob-under { color: #A09B8C; }
+.ob-live { background: none; padding: 0; color: var(--ob-gold); border-bottom: 1px dashed var(--ob-gold-dim); border-radius: 0; }
+.ob-fact { border-top: 1px solid rgb(200 170 110 / 0.22); }
+.ob-fact span { color: #A09B8C; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11.5px; font-weight: 700; }
+.ob-fact b { color: #fff; }
+.ob-col > h1 { color: #fff; text-transform: uppercase; letter-spacing: 0.02em; font-family: var(--display); font-size: 28px; }
+.ob-tier { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }
+.ob-tier .emblem { width: 96px; height: 96px; filter: drop-shadow(0 6px 18px rgb(200 170 110 / 0.35)); }
+.ob-tier b { color: var(--ob-gold); font-family: var(--display); font-size: 30px; text-transform: uppercase; letter-spacing: 0.04em; }
+.ob-end small { color: #7E7A70; }
+.ob .button { border-radius: 2px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 800; }
+.ob .button.primary, .ob-next { background: linear-gradient(180deg, #1E2328, #10151A); color: var(--ob-ink); border: 2px solid var(--ob-gold); box-shadow: inset 0 0 12px rgb(200 170 110 / 0.18); }
+.ob .button.primary:hover, .ob-next:hover { color: #fff; border-color: #F0E6D2; }
+.ob .button:not(.primary) { background: rgb(10 20 40 / 0.6); color: #CDBE91; border: 1px solid var(--ob-gold-dim); }
+.ob .segmented { background: rgb(10 20 40 / 0.6); border: 1px solid var(--ob-gold-dim); border-radius: 2px; }
+.ob .segmented button { color: #A09B8C; border-radius: 1px; }
+.ob .segmented button[aria-pressed="true"] { background: rgb(200 170 110 / 0.2); color: var(--ob-ink); }
+.ob-skin { background: rgb(10 20 40 / 0.55); border: 1px solid var(--ob-gold-dim); border-radius: 2px; color: var(--ob-ink); }
+.ob-skin img { border-radius: 1px; }
+.ob-skin b { text-transform: uppercase; letter-spacing: 0.04em; font-size: 12px; }
+.ob-skin[aria-pressed="true"] { border: 2px solid var(--ob-gold); box-shadow: 0 0 16px rgb(200 170 110 / 0.3); }

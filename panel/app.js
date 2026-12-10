@@ -1376,6 +1376,7 @@ function render() {
   if (WINDOW === 'settings') {
     app.innerHTML = settingsWindow(overview) + overlay()
     void fetchAvatars()
+    openMenuWhereItFits()
     return
   }
   // Usage is split in two in every skin: today (today's figure and the limits) and the activity behind it.
@@ -1404,6 +1405,7 @@ function render() {
   }
   placeMap()
   void fetchAvatars()
+  openMenuWhereItFits()
   loadMissing()
   rankMoment()
 }
@@ -1583,43 +1585,67 @@ function seaActivity(overview) {
 const ONBOARDED_KEY = 'onboarded'
 
 /**
- * The first run, once: a welcome while the logs are read, a skin to start in (light or dark), and signing in for a
- * place on the board. It covers the panel; "Later" and the last step's button close it for good.
+ * The first run, once, built on the person's own numbers rather than a tour: what their AI tools used in the last 30
+ * days (still counting while the logs are read, with no need to wait), a skin to see it in, and where this month's
+ * usage would place them on the public board, which signing in makes real. "Skip" and the last button close it.
  */
 function onboarding(overview) {
   const step = state.onboarding
-  const dots = [1, 2, 3].map((index) => '<i class="' + (index === step ? 'on' : '') + '"></i>').join('')
-  const foot = (next, label = t.obNext) => '<div class="ob-foot"><span class="ob-dots">' + dots + '</span>' +
-    '<button class="button primary" data-action="ob-step" data-value="' + next + '">' + label + '</button></div>'
+  const skip = '<button class="ob-skip" data-action="ob-step" data-value="0">' + t.obSkip + '</button>'
+  const head = '<div class="ob-top"><span class="ob-step num">' + step + ' / ' + (overview.account ? 2 : 3) + '</span>' + skip + '</div>'
+  const next = (to, label = t.obNext) => '<button class="button primary ob-next" data-action="ob-step" data-value="' + to + '">' + label + ' ' + icon('right', 14) + '</button>'
   let body = ''
   if (step === 1) {
-    // No progress bar: reading goes on in the background, and nobody should wait here for it to end.
     const reading = overview.scanning || overview.pendingFiles > 0 || !overview.scannedAt
-    const tools = [...new Set(overview.folders.filter((folder) => folder.files > 0).map((folder) => folder.tool))]
-    const found = tools.length
-      ? tools.map((tool) => '<div class="ob-found"><span>✓</span>' + esc({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini CLI' }[tool] ?? tool) + '</div>').join('')
-      : '<div class="ob-found muted">' + t.obLooking + '</div>'
-    body = '<div class="ob-hero"><img src="logo.png" alt=""></div><h1>' + t.obWelcome + '</h1><p>' + t.obWelcomeBody + '</p>' +
-      '<div class="ob-box"><div class="ob-box-title">' + t.obFound + '</div>' + found +
-      '<div class="ob-box-note">' + (reading ? t.obReadingLater : t.obRead) + '</div></div>' +
-      '<p class="ob-note">' + icon('lock', 12) + ' ' + t.obPrivate + '</p>' + foot(2)
+    const names = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini CLI' }
+    const tools = [...new Set(overview.folders.filter((folder) => folder.files > 0).map((folder) => names[folder.tool] ?? folder.tool))]
+    const top = overview.topModels[0]
+    body = '<p class="ob-kicker">' + (tools.length ? t.obUsedWith(tools.map(esc).join(' · ')) : t.obLooking) + '</p>' +
+      '<div class="ob-number num">' + tokens(overview.last30.tokens) + '</div>' +
+      '<p class="ob-under">' + t.obLast30(money(overview.last30.cost)) + (reading ? '<span class="ob-live">' + t.obCounting + '</span>' : '') + '</p>' +
+      (top ? '<div class="ob-fact"><span>' + t.obMostUsed + '</span><b>' + esc(top.model) + '</b></div>' : '') +
+      (overview.activity ? '<div class="ob-fact"><span>' + t.obStreakNow + '</span><b class="num">' + t.streakDays(overview.activity.streak).replace(/^/, count(overview.activity.streak) + ' ') + '</b></div>' : '') +
+      '<div class="ob-end"><small>' + t.obPrivate + '</small>' + next(2) + '</div>'
   } else if (step === 2) {
     const dark = state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && document.documentElement.classList.contains('dark'))
     const mode = dark ? 'dark' : 'light'
     const cards = SKINS.map(([id, name]) => '<button type="button" class="ob-skin" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
-      '<img src="skins/previews/' + id + '-' + mode + '.png" alt=""><b>' + name + '</b><small>' + t.skinNotes[id] + '</small></button>').join('')
-    body = '<h1>' + t.obSkinTitle + '</h1><p>' + t.obSkinBody + '</p><div class="ob-skins">' + cards + '</div>' +
-      '<div class="ob-mode">' + segmented('ob-mode', [['light', t.themeLight], ['dark', t.themeDark]], mode) + '</div>' + foot(overview.account ? 0 : 3)
+      '<img src="skins/previews/' + id + '-' + mode + '.png" alt=""><b>' + name + '</b></button>').join('')
+    body = '<h1>' + t.obSkinTitle + '</h1><div class="ob-skins">' + cards + '</div>' +
+      '<div class="ob-end">' + segmented('ob-mode', [['light', t.themeLight], ['dark', t.themeDark]], mode) + next(overview.account ? 0 : 3, overview.account ? t.obStart : t.obNext) + '</div>'
   } else {
+    // Where this month's usage would land on the public board, before signing in.
+    const board = state.board
+    const mine = overview.month.tokens
+    const above = board ? board.entries.filter((entry) => entry.tokens > mine).length : null
+    const inTop = board && (above < board.entries.length || board.entries.length >= board.participants)
+    const place = board && mine > 0 ? (inTop ? t.obWouldPlace(count(above + 1), count(board.participants + 1)) : t.obWouldPlaceOut(count(board.entries.length))) : t.obNoPlace
     const buttons = overview.signInProviders.map((provider, index) =>
       '<button class="button' + (index === 0 ? ' primary' : '') + '" data-action="signin" data-value="' + provider + '">' + providerIcon(provider) + t.signInWith(PROVIDER_NAMES[provider]) + '</button>').join('')
-    body = '<div class="ob-hero">' + emblem(levels() ? levelStart(6) : 6, 88) + '</div><h1>' + t.obJoinTitle + '</h1><p>' + t.obJoinBody + '</p>' +
-      '<div class="ob-sign">' + buttons + '</div><p class="ob-note">' + icon('lock', 12) + t.signInScope + '</p>' +
-      '<div class="ob-foot"><span class="ob-dots">' + dots + '</span><button class="button ghost" data-action="ob-step" data-value="0">' + t.obLater + '</button></div>'
+    // As in a ranked game's placement: the tier this month's usage would earn, then the place.
+    const rank = board && mine > 0 && inTop ? above + 1 : null
+    const tier = board?.thresholds && mine > 0 ? seasonTier(mine, rank, { ...board, participants: board.participants + 1 }) : null
+    body = '<p class="ob-kicker">' + t.obPlacement + '</p>' + (tier !== null ? '<div class="ob-tier">' + emblem(tier, 96) + '<b>' + tierName(tier) + '</b></div>' : '') +
+      '<div class="ob-number num">' + place + '</div><p class="ob-under">' + t.obThisMonth(tokens(mine)) + '</p>' +
+      '<p class="ob-under">' + t.obJoinBody + '</p><div class="ob-sign">' + buttons + '</div>' +
+      '<div class="ob-end"><small>' + t.signInScope + '</small><button class="button ghost" data-action="ob-step" data-value="0">' + t.obLater + '</button></div>'
   }
-  return '<div class="ob" role="dialog" aria-modal="true"><div class="ob-col"><div class="ob-top">' + (step < 3 ? '<button class="ob-skip" data-action="ob-step" data-value="0">' + t.obSkip + '</button>' : '') + '</div>' + body + '</div></div>'
+  return '<div class="ob" role="dialog" aria-modal="true"><div class="ob-col">' + head + body + '</div></div>'
 }
 
+
+
+/** An open menu opens on the side of its button with more room, no taller than that room, so it is never cut off. */
+function openMenuWhereItFits() {
+  const menu = document.querySelector('.dropdown-menu')
+  if (!menu) return
+  const button = menu.parentElement.getBoundingClientRect()
+  const below = window.innerHeight - button.bottom - 12
+  const above = button.top - 12
+  const up = below < menu.scrollHeight && above > below
+  menu.classList.toggle('up', up)
+  menu.style.maxHeight = Math.min(260, up ? above : below) + 'px'
+}
 
 // ---- Talking to the worker ----
 
