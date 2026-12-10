@@ -697,22 +697,20 @@ html.dark:not([data-theme="light"]) .skin-card .for-light, html[data-theme="dark
 html[data-skin^="whale"] .skin-pair-name { color: #10273D; }
 html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[data-skin^="whale"][data-theme="dark"] .skin-pair-name { color: #EEF6FF; }
 /* The first run: covers the panel, one step at a time. */
-.ob { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; padding: 14px 22px 18px; background: var(--page); color: var(--fg); overflow-y: auto; }
+.ob { position: fixed; inset: 0; z-index: 20; padding: 14px 20px 18px; background: var(--page); color: var(--fg); overflow-y: auto; }
+.ob-col { min-height: 100%; max-width: 360px; margin: 0 auto; display: flex; flex-direction: column; }
 .ob-top { display: flex; justify-content: flex-end; min-height: 26px; }
 .ob-skip { border: 0; background: none; color: var(--muted-fg); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .ob-hero { display: grid; place-items: center; margin: 18px 0 8px; }
 .ob-hero > img, .ob-hero .emblem { width: 88px; height: 88px; object-fit: contain; border-radius: 22px; }
 .ob h1 { margin: 10px 0 6px; font-size: 21px; line-height: 1.3; font-weight: 800; letter-spacing: -0.02em; text-align: center; }
-.ob > p, .ob p:not(.ob-note) { margin: 0 0 14px; color: var(--fg-2); font-size: 13.5px; line-height: 1.55; text-align: center; }
+.ob-col > p { margin: 0 0 14px; color: var(--fg-2); font-size: 13.5px; line-height: 1.55; text-align: center; }
 .ob-box { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .ob-box-title { font-weight: 800; font-size: 13px; margin-bottom: 8px; }
-.ob-bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-bottom: 8px; }
-.ob-bar i { display: block; height: 100%; width: 100%; background: var(--accent); }
-.ob-bar.going i { width: 40%; animation: ob-go 1.4s ease-in-out infinite; }
-@keyframes ob-go { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .ob-found { display: flex; gap: 8px; font-size: 13px; font-weight: 700; padding: 3px 0; }
 .ob-found span { color: var(--accent-text); }
-.ob-note { display: flex; gap: 6px; align-items: flex-start; margin: 12px 0 0; color: var(--muted-fg); font-size: 11.5px; line-height: 1.5; }
+.ob-note { margin: 12px 0 0; color: var(--muted-fg); font-size: 11.5px; line-height: 1.5; text-align: center; }
+.ob-note .icon { vertical-align: -2px; }
 .ob-skins { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .ob-skin { display: flex; flex-direction: column; gap: 3px; padding: 6px 6px 9px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .ob-skin img { width: 100%; aspect-ratio: 400 / 440; object-fit: cover; object-position: top; border-radius: 8px; }
@@ -726,3 +724,8 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[da
 .ob-dots { display: flex; gap: 6px; }
 .ob-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
 .ob-dots i.on { width: 20px; border-radius: 4px; background: var(--accent); }
+
+/* Everything in the first run lines up on one column, so the skip, the cards and the buttons share their edges. */
+.ob-box-note { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); color: var(--muted-fg); font-size: 12px; line-height: 1.5; }
+.ob-foot .button { min-width: 88px; justify-content: center; }
+.ob-foot .button.ghost { border: 1.5px solid var(--border); }

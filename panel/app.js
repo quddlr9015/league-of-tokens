@@ -1593,15 +1593,16 @@ function onboarding(overview) {
     '<button class="button primary" data-action="ob-step" data-value="' + next + '">' + label + '</button></div>'
   let body = ''
   if (step === 1) {
+    // No progress bar: reading goes on in the background, and nobody should wait here for it to end.
     const reading = overview.scanning || overview.pendingFiles > 0 || !overview.scannedAt
     const tools = [...new Set(overview.folders.filter((folder) => folder.files > 0).map((folder) => folder.tool))]
     const found = tools.length
       ? tools.map((tool) => '<div class="ob-found"><span>✓</span>' + esc({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini CLI' }[tool] ?? tool) + '</div>').join('')
       : '<div class="ob-found muted">' + t.obLooking + '</div>'
     body = '<div class="ob-hero"><img src="logo.png" alt=""></div><h1>' + t.obWelcome + '</h1><p>' + t.obWelcomeBody + '</p>' +
-      '<div class="ob-box"><div class="ob-box-title">' + (reading ? t.obReading : t.obRead) + '</div>' +
-      '<div class="ob-bar' + (reading ? ' going' : '') + '"><i></i></div>' + found + '</div>' +
-      '<p class="ob-note">' + icon('lock', 12) + t.obPrivate + '</p>' + foot(2)
+      '<div class="ob-box"><div class="ob-box-title">' + t.obFound + '</div>' + found +
+      '<div class="ob-box-note">' + (reading ? t.obReadingLater : t.obRead) + '</div></div>' +
+      '<p class="ob-note">' + icon('lock', 12) + ' ' + t.obPrivate + '</p>' + foot(2)
   } else if (step === 2) {
     const dark = state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && document.documentElement.classList.contains('dark'))
     const mode = dark ? 'dark' : 'light'
@@ -1616,7 +1617,7 @@ function onboarding(overview) {
       '<div class="ob-sign">' + buttons + '</div><p class="ob-note">' + icon('lock', 12) + t.signInScope + '</p>' +
       '<div class="ob-foot"><span class="ob-dots">' + dots + '</span><button class="button ghost" data-action="ob-step" data-value="0">' + t.obLater + '</button></div>'
   }
-  return '<div class="ob" role="dialog" aria-modal="true"><div class="ob-top">' + (step < 3 ? '<button class="ob-skip" data-action="ob-step" data-value="0">' + t.obSkip + '</button>' : '') + '</div>' + body + '</div>'
+  return '<div class="ob" role="dialog" aria-modal="true"><div class="ob-col"><div class="ob-top">' + (step < 3 ? '<button class="ob-skip" data-action="ob-step" data-value="0">' + t.obSkip + '</button>' : '') + '</div>' + body + '</div></div>'
 }
 
 
