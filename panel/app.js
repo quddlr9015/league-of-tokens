@@ -1396,7 +1396,7 @@ function render() {
     '<nav class="tabs" role="tablist">' + tabs.map(([id, label]) =>
       '<button class="tab" role="tab" data-action="tab" data-value="' + id + '" aria-selected="' + (state.prefs.tab === id) + '">' + label + '</button>'
     ).join('') + '</nav></header>' +
-    '<main>' + updateBanner(overview) + errors + loginPrompt(overview) + body + '</main>' + footer(overview) + overlay()
+    '<main>' + updateBanner(overview) + errors + loginPrompt(overview) + body + '</main>' + footer(overview) + (state.onboarding ? onboarding(overview) : overlay())
   const refocus = focused && document.getElementById(focused.id)
   if (refocus) {
     refocus.focus()
@@ -1575,6 +1575,48 @@ function seaActivity(overview) {
   }).join('')
   const menuCard = '<section class="sea-card"><h3>' + t.seaMenu + '</h3>' + (menu || '<div class="empty-text small">' + t.noUsage + '</div>') + '</section>'
   return gauges + chart + records + menuCard
+}
+
+
+// ---- First run ----
+
+const ONBOARDED_KEY = 'onboarded'
+
+/**
+ * The first run, once: a welcome while the logs are read, a skin to start in (light or dark), and signing in for a
+ * place on the board. It covers the panel; "Later" and the last step's button close it for good.
+ */
+function onboarding(overview) {
+  const step = state.onboarding
+  const dots = [1, 2, 3].map((index) => '<i class="' + (index === step ? 'on' : '') + '"></i>').join('')
+  const foot = (next, label = t.obNext) => '<div class="ob-foot"><span class="ob-dots">' + dots + '</span>' +
+    '<button class="button primary" data-action="ob-step" data-value="' + next + '">' + label + '</button></div>'
+  let body = ''
+  if (step === 1) {
+    const reading = overview.scanning || overview.pendingFiles > 0 || !overview.scannedAt
+    const tools = [...new Set(overview.folders.filter((folder) => folder.files > 0).map((folder) => folder.tool))]
+    const found = tools.length
+      ? tools.map((tool) => '<div class="ob-found"><span>✓</span>' + esc({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini CLI' }[tool] ?? tool) + '</div>').join('')
+      : '<div class="ob-found muted">' + t.obLooking + '</div>'
+    body = '<div class="ob-hero"><img src="logo.png" alt=""></div><h1>' + t.obWelcome + '</h1><p>' + t.obWelcomeBody + '</p>' +
+      '<div class="ob-box"><div class="ob-box-title">' + (reading ? t.obReading : t.obRead) + '</div>' +
+      '<div class="ob-bar' + (reading ? ' going' : '') + '"><i></i></div>' + found + '</div>' +
+      '<p class="ob-note">' + icon('lock', 12) + t.obPrivate + '</p>' + foot(2)
+  } else if (step === 2) {
+    const dark = state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && document.documentElement.classList.contains('dark'))
+    const mode = dark ? 'dark' : 'light'
+    const cards = SKINS.map(([id, name]) => '<button type="button" class="ob-skin" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
+      '<img src="skins/previews/' + id + '-' + mode + '.png" alt=""><b>' + name + '</b><small>' + t.skinNotes[id] + '</small></button>').join('')
+    body = '<h1>' + t.obSkinTitle + '</h1><p>' + t.obSkinBody + '</p><div class="ob-skins">' + cards + '</div>' +
+      '<div class="ob-mode">' + segmented('ob-mode', [['light', t.themeLight], ['dark', t.themeDark]], mode) + '</div>' + foot(overview.account ? 0 : 3)
+  } else {
+    const buttons = overview.signInProviders.map((provider, index) =>
+      '<button class="button' + (index === 0 ? ' primary' : '') + '" data-action="signin" data-value="' + provider + '">' + providerIcon(provider) + t.signInWith(PROVIDER_NAMES[provider]) + '</button>').join('')
+    body = '<div class="ob-hero">' + emblem(levels() ? levelStart(6) : 6, 88) + '</div><h1>' + t.obJoinTitle + '</h1><p>' + t.obJoinBody + '</p>' +
+      '<div class="ob-sign">' + buttons + '</div><p class="ob-note">' + icon('lock', 12) + t.signInScope + '</p>' +
+      '<div class="ob-foot"><span class="ob-dots">' + dots + '</span><button class="button ghost" data-action="ob-step" data-value="0">' + t.obLater + '</button></div>'
+  }
+  return '<div class="ob" role="dialog" aria-modal="true"><div class="ob-top">' + (step < 3 ? '<button class="ob-skip" data-action="ob-step" data-value="0">' + t.obSkip + '</button>' : '') + '</div>' + body + '</div>'
 }
 
 
@@ -1901,6 +1943,17 @@ const ACTIONS = {
     choose({})
   },
   // A skin card in the settings window picks the skin and light or dark together.
+  // The first run's steps; 0 closes it for good.
+  'ob-step': (value) => {
+    state.onboarding = Number(value) || null
+    if (!state.onboarding) void orca.storage.set(ONBOARDED_KEY, true).catch(() => undefined)
+    render()
+  },
+  'ob-mode': (value) => {
+    state.prefs.theme = value
+    applyTheme()
+    choose({})
+  },
   'skin-look': (value) => {
     const [skin, mode] = value.split(':')
     state.prefs.theme = mode
@@ -2151,6 +2204,8 @@ orca.plugin.on('overview.changed', (overview) => {
 })
 
 const saved = await orca.storage.get(PREFS_KEY).catch(() => null)
+// Someone new (no preferences saved yet, no first run seen) gets the first run; people from before do not.
+if (!saved && !(await orca.storage.get(ONBOARDED_KEY).catch(() => null))) state.onboarding = 1
 if (saved && typeof saved === 'object') Object.assign(state.prefs, saved)
 // Someone who last looked at the countries' board or one country's people, both left out for now, opens on everyone.
 if (state.prefs.scope === 'countries') state.prefs.scope = 'people'
