@@ -521,7 +521,6 @@ impl Worker {
             "login": user["login"],
             "handle": user["handle"],
             "handleChangeableAt": user["handle_changeable_at"],
-            "handleChosen": or(&user["handle_chosen"], false.into()),
             // Absent on servers from before Google sign-in, where every account is a GitHub one.
             "loginSource": or(&user["login_source"], "github".into()),
             "identities": or(&user["identities"], json!([])),

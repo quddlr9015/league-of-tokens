@@ -716,11 +716,6 @@ function loginPrompt(overview) {
     return '<div class="notice accent"><div class="title">' + t.loginPromptTitle + '</div><div class="small">' + esc(t.loginPromptBody(account.login)) + '</div>' +
       '<div class="actions"><button class="button primary" data-action="choose-login">' + t.chooseLogin + '</button></div></div>'
   }
-  // An account the server could not name from GitHub or its login got "user" and its number; it is asked to pick one.
-  if (/^user\d+$/.test(account.handle ?? '') && !account.handleChosen) {
-    return '<div class="notice accent"><div class="title">' + t.handlePromptTitle + '</div><div class="small">' + esc(t.handlePromptBody(account.login, account.handle)) + '</div>' +
-      '<div class="actions"><button class="button primary" data-action="choose-login">' + t.chooseHandle + '</button></div></div>'
-  }
   return ''
 }
 
