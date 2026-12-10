@@ -1497,8 +1497,13 @@ function settingsWindow(overview) {
   // The menu bar section is for the Mac's menu bar only.
   const sections = WINDOW_SECTIONS.filter(([id]) => id !== 'menubar' || IS_MAC)
   const section = sections.some(([id]) => id === state.windowSection) ? state.windowSection : sections[0][0]
+  // In the whale skins each section is a sea creature instead of a coloured icon.
+  const creature = { general: 3, menubar: 2, skin: 5, account: 4, folders: 1 }
+  const navIcon = (id, name) => (whale()
+    ? '<span class="win-nav-icon creature"><img src="skins/' + state.prefs.skin + '/' + creature[id] + '.png" alt=""></span>'
+    : '<span class="win-nav-icon ' + id + '">' + icon(name, 15) + '</span>')
   const nav = sections.map(([id, name]) => '<button type="button" class="win-nav" data-action="window-section" data-value="' + id + '" aria-current="' + (id === section) + '">' +
-    '<span class="win-nav-icon ' + id + '">' + icon(name, 15) + '</span>' + t.winSections[id] + '</button>').join('')
+    navIcon(id, name) + t.winSections[id] + '</button>').join('')
   const cards = SKINS.map(([id, name]) =>
     '<button type="button" class="skin-card" data-action="skin" data-value="' + id + '" aria-pressed="' + (id === state.prefs.skin) + '">' +
     '<img class="for-dark" src="skins/previews/' + id + '-dark.png" alt=""><img class="for-light" src="skins/previews/' + id + '-light.png" alt="">' +
@@ -1519,7 +1524,7 @@ function settingsWindow(overview) {
     folders: foldersGroup(overview),
   }[section]
   const who = account ? '<div class="win-foot">' + avatar(account.login, 22, account.avatarUrl) + '<span>' + esc(account.login) + '</span></div>' : ''
-  return '<div class="win"><aside class="win-side"><div class="win-brand"><img class="brand-logo" src="logo.png" alt="">League of Tokens</div>' +
+  return '<div class="win"><aside class="win-side"><div class="win-brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') + '</div>' +
     '<div class="win-group">' + t.tabSettings + '</div>' + nav + who + '</aside>' +
     '<main class="win-main"><h1 class="win-title">' + t.winSections[section] + '</h1>' + content + '</main></div>'
 }
