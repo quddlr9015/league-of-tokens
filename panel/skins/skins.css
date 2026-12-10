@@ -393,3 +393,66 @@ html[data-skin^="whale"] .skin-card { border: 2px solid #10273D; border-radius: 
 html[data-skin^="whale"] .skin-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 html[data-skin^="whale"] .win-foot { color: #10273D; font-weight: 700; }
 html[data-skin^="whale"].dark:not([data-theme="light"]) .win-foot, html[data-skin^="whale"][data-theme="dark"] .win-foot { color: #EEF6FF; }
+
+/* ======== League of Tokens (Classic): a ranked game's client. Navy and hextech gold, framed panels, a lobby-like
+   settings window. Classic has no data-skin, so these rules go by its absence. ======== */
+html:not([data-skin]) { --lot-gold: #C8AA6E; --lot-gold-dim: #785A28; --lot-hex: #0AC8B9; }
+html:not([data-skin]):not(.dark):not([data-theme="dark"]), html:not([data-skin])[data-theme="light"] { --lot-gold: #A0782C; --lot-gold-dim: #D8C59A; --lot-hex: #0A8F86; }
+html:not([data-skin]) body { background:
+  radial-gradient(90% 60% at 50% -10%, rgb(10 200 185 / 0.10), transparent 60%),
+  repeating-linear-gradient(60deg, transparent 0 22px, rgb(200 170 110 / 0.035) 22px 23px),
+  repeating-linear-gradient(-60deg, transparent 0 22px, rgb(200 170 110 / 0.035) 22px 23px), var(--page) fixed; }
+html:not([data-skin]) header { background: linear-gradient(180deg, var(--page), color-mix(in srgb, var(--page) 88%, transparent)); border-bottom: 1px solid var(--lot-gold-dim); }
+html:not([data-skin]) header::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 8px; height: 8px; margin-left: -4px; transform: rotate(45deg); background: var(--page); border: 1px solid var(--lot-gold); }
+html:not([data-skin]) .tab[aria-selected="true"] { color: var(--lot-gold); }
+html:not([data-skin]) .tab[aria-selected="true"]::after { border-bottom-color: var(--lot-gold); }
+html:not([data-skin]) main > section { border: 1px solid var(--lot-gold-dim); border-top-color: var(--lot-gold); border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgb(200 170 110 / 0.25), 0 6px 18px rgb(0 0 0 / 0.25); }
+html:not([data-skin]) main > section.profile { border-radius: 4px; }
+html:not([data-skin]) .card > h2, html:not([data-skin]) .group-title { text-transform: uppercase; letter-spacing: 0.08em; color: var(--lot-gold); }
+html:not([data-skin]) footer { border-top: 1px solid var(--lot-gold-dim); }
+/* Settings window: the client's lobby. A navy side rail with a gold edge, tier emblems for the sections, gold titles. */
+html:not([data-skin]) .win { background: none; }
+html:not([data-skin]) .win-side { background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 92%, #0A1428), var(--surface)); border-right: 2px solid var(--lot-gold-dim); box-shadow: inset -1px 0 0 var(--lot-gold); }
+html:not([data-skin]) .win-group { color: var(--lot-gold); text-transform: uppercase; letter-spacing: 0.1em; }
+html:not([data-skin]) .win-nav { border-radius: 2px; text-transform: uppercase; letter-spacing: 0.04em; font-size: 12.5px; font-weight: 800; color: var(--fg-2); }
+html:not([data-skin]) .win-nav[aria-current="true"] { color: var(--fg); background: linear-gradient(90deg, rgb(200 170 110 / 0.22), transparent); box-shadow: inset 3px 0 0 var(--lot-gold); }
+.win-nav-icon.emblem-icon { width: 30px; height: 30px; background: none; }
+.win-nav-icon.emblem-icon img { width: 30px; height: 30px; object-fit: contain; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.4)); }
+html:not([data-skin]) .win-nav:not([aria-current="true"]) .emblem-icon img { filter: grayscale(0.7) brightness(0.85); }
+html:not([data-skin]) .win-title { text-transform: uppercase; letter-spacing: 0.06em; color: var(--lot-gold); padding-bottom: 8px; border-bottom: 1px solid var(--lot-gold-dim); }
+html:not([data-skin]) .win-title::after { content: ""; display: block; width: 60px; height: 2px; margin-top: 8px; margin-bottom: -10px; background: var(--lot-gold); }
+html:not([data-skin]) .win-main > section, html:not([data-skin]) .win-main > .notice { border: 1px solid var(--lot-gold-dim); border-top-color: var(--lot-gold); border-radius: 4px; }
+html:not([data-skin]) .skin-card { border-radius: 4px; border-color: var(--lot-gold-dim); }
+html:not([data-skin]) .skin-card[aria-pressed="true"] { border-color: var(--lot-gold); box-shadow: 0 0 0 2px rgb(200 170 110 / 0.35); }
+
+/* ======== Pace: a running track. Lane lines behind the panel, thick start-line rules, lane numbers for the
+   settings window's sections, the chosen one in the accent like a lane being run. ======== */
+html[data-skin="pace"] body { background:
+  repeating-linear-gradient(90deg, transparent 0 79px, color-mix(in srgb, var(--fg) 7%, transparent) 79px 81px),
+  linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--page)), var(--page) 40%) fixed; }
+html[data-skin="pace"] header { background: var(--page); border-bottom: 3px solid var(--fg); }
+html[data-skin="pace"] footer { border-top: 3px solid var(--fg); }
+html[data-skin="pace"] footer::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; height: 6px;
+  background: conic-gradient(var(--fg) 25%, var(--page) 0 50%, var(--fg) 0 75%, var(--page) 0) 0 0 / 6px 6px; }
+/* Settings window: lanes. */
+html[data-skin="pace"] .win { background: none; }
+html[data-skin="pace"] .win-side { background: var(--surface); border-right: 3px solid var(--fg); padding-top: 22px; }
+html[data-skin="pace"] .win-group { text-transform: uppercase; letter-spacing: 0.1em; font-weight: 800; }
+html[data-skin="pace"] .win-nav { border-radius: 0; border-top: 1px dashed var(--border); padding: 10px 8px; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 800; font-size: 12.5px; }
+html[data-skin="pace"] .win-nav:last-of-type { border-bottom: 1px dashed var(--border); }
+html[data-skin="pace"] .win-nav[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
+.win-nav-icon.lane { width: 30px; height: 26px; border-radius: 5px; border: 1.5px solid currentColor; background: none; color: inherit;
+  font-family: var(--display); font-size: 14px; font-weight: 700; font-style: italic; transform: skewX(-8deg); }
+html[data-skin="pace"] .win-title { text-transform: uppercase; letter-spacing: -0.01em; font-family: var(--display); font-size: 26px; padding-bottom: 6px; border-bottom: 4px solid var(--fg); }
+html[data-skin="pace"] .win-main > section, html[data-skin="pace"] .win-main > .notice { border-radius: 6px; border: 1.5px solid var(--border); }
+html[data-skin="pace"] .win-main .group-title, html[data-skin="pace"] .win-main .mb-section { text-transform: uppercase; letter-spacing: 0.08em; }
+html[data-skin="pace"] .skin-card { border-radius: 6px; }
+html[data-skin="pace"] .skin-pair-name b { font-family: var(--display); text-transform: uppercase; font-size: 18px; }
+/* League of Tokens: the game's hextech teal as the accent, gold on the frames. */
+html:not([data-skin]) { --accent: #0AC8B9; --accent-hover: #09B3A6; --accent-text: #3FE0D2; --accent-soft: rgb(10 200 185 / 0.14); }
+html:not([data-skin]):not(.dark):not([data-theme="dark"]), html:not([data-skin])[data-theme="light"] { --accent: #0A8F86; --accent-hover: #087D75; --accent-text: #08756D; --accent-soft: rgb(10 143 134 / 0.10); }
+html:not([data-skin]) .today-hero .big, html:not([data-skin]) .streak-count { color: var(--lot-gold); }
+/* Pace: its name as a wordmark where the app's logo would be. */
+.brand-pace { font-family: var(--display); font-weight: 700; font-style: italic; text-transform: uppercase; letter-spacing: -0.02em; font-size: 22px; line-height: 1; }
+.brand-pace i { color: var(--accent-text); font-style: italic; }

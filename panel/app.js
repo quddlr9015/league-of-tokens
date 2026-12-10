@@ -1394,7 +1394,7 @@ function render() {
   const focused = document.activeElement?.id ? document.activeElement : null
   const caret = focused && [focused.selectionStart, focused.selectionEnd]
   app.innerHTML =
-    '<header><div class="brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') +
+    '<header><div class="brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : pace() ? '<span class="brand-pace">Pace<i>.</i></span>' : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') +
     (overview.weekRank ? '<span class="rank-pill num">' + t.weekRank(overview.weekRank) + '</span>' : '') +
     '<button class="site-link" data-action="open-website" title="' + SITE_URL + '">' + icon('globe', 13) + t.website + '</button>' +
     (desktopApp ? '<button class="icon-button header-gear" data-action="open-settings" title="' + t.tabSettings + '" aria-label="' + t.tabSettings + '">' + icon('settings', 16) + '</button>' : '') + '</div>' +
@@ -1497,13 +1497,17 @@ function settingsWindow(overview) {
   // The menu bar section is for the Mac's menu bar only.
   const sections = WINDOW_SECTIONS.filter(([id]) => id !== 'menubar' || IS_MAC)
   const section = sections.some(([id]) => id === state.windowSection) ? state.windowSection : sections[0][0]
-  // In the whale skins each section is a sea creature instead of a coloured icon.
+  // Each skin marks the sections its own way: sea creatures in the whale skins, tier emblems in League of Tokens,
+  // and in Pace a lane number on a track.
   const creature = { general: 3, menubar: 2, skin: 5, account: 4, folders: 1 }
-  const navIcon = (id, name) => (whale()
-    ? '<span class="win-nav-icon creature"><img src="skins/' + state.prefs.skin + '/' + creature[id] + '.png" alt=""></span>'
-    : '<span class="win-nav-icon ' + id + '">' + icon(name, 15) + '</span>')
-  const nav = sections.map(([id, name]) => '<button type="button" class="win-nav" data-action="window-section" data-value="' + id + '" aria-current="' + (id === section) + '">' +
-    navIcon(id, name) + t.winSections[id] + '</button>').join('')
+  const emblemOf = { general: 'gold', menubar: 'platinum', skin: 'diamond', account: 'master', folders: 'emerald' }
+  const navIcon = (id, name, index) => {
+    if (whale()) return '<span class="win-nav-icon creature"><img src="skins/' + state.prefs.skin + '/' + creature[id] + '.png" alt=""></span>'
+    if (pace()) return '<span class="win-nav-icon lane num">' + (index + 1) + '</span>'
+    return '<span class="win-nav-icon emblem-icon"><img src="tiers/' + emblemOf[id] + '.png" alt=""></span>'
+  }
+  const nav = sections.map(([id, name], index) => '<button type="button" class="win-nav" data-action="window-section" data-value="' + id + '" aria-current="' + (id === section) + '">' +
+    navIcon(id, name, index) + t.winSections[id] + '</button>').join('')
   // Every skin in light and in dark, side by side: a card sets both. Following the system keeps the skin and lets
   // the system pick light or dark; the card marked is the one showing now.
   const dark = state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && document.documentElement.classList.contains('dark'))
@@ -1525,7 +1529,7 @@ function settingsWindow(overview) {
     folders: foldersGroup(overview),
   }[section]
   const who = account ? '<div class="win-foot">' + avatar(account.login, 22, account.avatarUrl) + '<span>' + esc(account.login) + '</span></div>' : ''
-  return '<div class="win"><aside class="win-side"><div class="win-brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') + '</div>' +
+  return '<div class="win"><aside class="win-side"><div class="win-brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : pace() ? '<span class="brand-pace">Pace<i>.</i></span>' : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') + '</div>' +
     '<div class="win-group">' + t.tabSettings + '</div>' + nav + who + '</aside>' +
     '<main class="win-main"><h1 class="win-title">' + t.winSections[section] + '</h1>' + content + '</main></div>'
 }
