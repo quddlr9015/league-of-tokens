@@ -812,8 +812,8 @@ impl Worker {
             }
             let data = UploadDay { usage: everything.usage.iter().filter(|row| accepted.contains(&row.provider)).collect(), commits: &everything.commits };
             // The prefix changes whenever a day's meaning or what the server keeps per day changes, so every day goes up
-            // once more: "local:" since days became the computer's local days.
-            let signature = format!("local:{}", serde_json::to_string(&data).unwrap_or_default());
+            // once more: "models:" since the server keeps each day's usage per model too, for the website's models board.
+            let signature = format!("models:{}", serde_json::to_string(&data).unwrap_or_default());
             let unchanged = sent[day.as_str()].as_str() == Some(signature.as_str());
             signatures.insert(day.clone(), signature.into());
             if !growing.contains(day) && unchanged {

@@ -265,7 +265,7 @@ const tierName = (tier) => (whale() ? t.whaleLevels : pace() ? t.paceLevels : t.
 
 /** A tier's emblem; null draws the unranked one. */
 /** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
-const SKINS = [['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Whale Sticker'], ['whale-doodle', 'Whale Doodle']]
+const SKINS = [['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Ocean Sticker'], ['whale-doodle', 'Ocean Doodle']]
 const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '/' + id + '.png' : 'skins/' + folder + '/' + id + '.svg')
 
 function emblem(tier, size, className = '') {
