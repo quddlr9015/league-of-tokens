@@ -633,12 +633,22 @@ function monsterDex(overview) {
     .map((share) => Math.min(1, share))
 }
 
-/** Your partner monster: the one you picked, while you have met it; else the last one you met. */
+/**
+ * Your partner monster: the one you picked here, else the one on your account, else the last one you met. A pick is
+ * kept as it is, even while the records behind the collection are still loading, so the room never swaps monsters.
+ */
 function myPartner(overview) {
-  const met = monsterDex(overview).map((share) => share >= 1)
-  const picked = overview.account?.partner ?? state.prefs.partner
-  if (Number.isInteger(picked) && met[picked]) return picked
-  return Math.max(0, met.lastIndexOf(true))
+  const picked = Number.isInteger(state.prefs.partner) ? state.prefs.partner : overview.account?.partner
+  if (Number.isInteger(picked)) return picked
+  return Math.max(0, monsterDex(overview).map((share) => share >= 1).lastIndexOf(true))
+}
+
+/** The partner picked here goes to the account once a session when the account has another, so boards show it too. */
+function sendPartner() {
+  const account = state.overview?.account
+  if (!account || state.partnerSent || !Number.isInteger(state.prefs.partner) || account.partner === state.prefs.partner) return
+  state.partnerSent = true
+  void run('partner.set', { partner: state.prefs.partner })
 }
 
 /** A monster's picture, breathing and blinking (its closed-eye picture laid over it for a moment, skins.css). */
@@ -2596,6 +2606,7 @@ orca.plugin.on('overview.changed', (overview) => {
   if (previous?.account?.login !== overview.account?.login) forgetRecords(false)
   else if (previous?.uploadedAt !== overview.uploadedAt) forgetRecords()
   render()
+  sendPartner()
   if (previous?.account?.login !== overview.account?.login || previous?.uploadedAt !== overview.uploadedAt) void loadBoard()
 })
 
@@ -2616,6 +2627,7 @@ applyTheme()
 applyLanguage()
 render()
 state.overview = await orca.plugin.request('overview.get')
+sendPartner()
 if (desktopApp) {
   state.appUpdate = await desktopApp.update().catch(() => null)
   orca.plugin.on('app.update', (update) => {

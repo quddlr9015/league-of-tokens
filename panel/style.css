@@ -74,6 +74,12 @@ html, body { margin: 0; }
  * window otherwise flickers: the scrollbar narrows the map, which grows taller, and the page fits again without it.
  */
 html { scrollbar-gutter: stable; }
+/* A thin, quiet scrollbar: a faint thumb with no track, a little stronger under the pointer. */
+::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { border-radius: 3px; background: color-mix(in srgb, var(--fg) 14%, transparent); }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 32%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
 body {
   color: var(--fg);
   background: var(--page);
