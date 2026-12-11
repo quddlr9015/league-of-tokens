@@ -638,7 +638,7 @@ function dexTab(overview) {
   const cards = dex.map((share, index) => {
     const met = share >= 1
     return '<button class="mon' + (met ? '' : ' locked') + (index === partner ? ' partner' : '') + '"' + (met ? ' data-action="partner" data-value="' + index + '"' : ' disabled') + '>' +
-      (index === partner ? '<em>' + t.partnerBadge + '</em>' : '') + '<img src="skins/monster/' + index + '.png" alt="">' +
+      (index === partner ? '<em>' + t.partnerBadge + '</em>' : '') + '<span class="cubby"><img src="skins/monster/' + index + '.png" alt=""></span>' +
       '<b>' + (met ? esc(t.monsterNames[index]) : '???') + '</b><small>' + t.dexHow[index] + '</small></button>'
   }).join('')
   const next = dex.findIndex((share) => share < 1)
@@ -653,10 +653,12 @@ function dexTab(overview) {
 function monsterPodium(entries) {
   const top = [2, 1, 3].map((place) => entries.find((entry) => entry.rank === place)).filter(Boolean)
   if (top.length < 3) return ''
-  return '<section class="podium">' + top.map((entry) => '<div class="pod p' + entry.rank + '"' + playerAction(entry) + '>' +
-    monsterPicture(partnerOfEntry(entry) ?? 0, 'pod-monster') + avatar(entry.login, 26, pictureOf(entry)) +
-    '<b>' + esc(entry.login) + '</b><span class="num">' + tokens(entry.tokens) + '</span><div class="step num">' + entry.rank + '</div></div>').join('') + '</section>'
+  const stand = top.map((entry) => '<div class="pod p' + entry.rank + '"' + playerAction(entry) + '>' + monsterPicture(partnerOfEntry(entry) ?? 0, 'pod-monster') + '</div>').join('')
+  const names = top.map((entry) => '<div' + playerAction(entry) + '><span class="who-line">' + avatar(entry.login, 20, pictureOf(entry)) + '<b>' + esc(entry.login) + '</b></span>' +
+    '<span class="num">' + tokens(entry.tokens) + '</span></div>').join('')
+  return '<section class="podium">' + stand + '</section><section class="podium-names">' + names + '</section>'
 }
+
 
 /** Someone's partner monster on a board: yours from this panel, so a new pick shows at once; others' from the server. */
 const partnerOfEntry = (entry) => (idOf(entry) === myId() ? myPartner(state.overview) : Number.isInteger(entry.partner) ? entry.partner : null)

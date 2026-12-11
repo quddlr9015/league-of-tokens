@@ -519,21 +519,21 @@ html[data-skin^="whale"] .dive-sea { height: 170px; }
 
 
 
-/* Monster: plush monsters on a periwinkle-to-lilac sky, soft white cards, violet accent. */
+/* Monster: a plush felt toy room (skins/monster/room*.jpg, podium*.jpg), at night in dark; warm white cards, coral accent. */
 html[data-skin="monster"] {
-  --page: #1A1730; --surface: #24203F; --card: #2D2850; --border: #3A3463; --edge: #312B55; --track: #383262;
-  --fg: #F3F0FF; --fg-2: #C9C2EC; --muted-fg: #9D95C8; --tint: rgb(255 255 255 / 0.05);
-  --hero: linear-gradient(170deg, #2C2A5C, #3A2A5E 55%, var(--page));
-  --accent: #A78BFF; --accent-hover: #9677FF; --accent-text: #C4B2FF; --accent-soft: rgb(167 139 255 / 0.16); --on-accent: #1A1730;
-  --radius: 18px; --display: "Inter", "Pretendard", sans-serif;
+  --page: #211A2B; --surface: #33283F; --card: #3B2F48; --border: #4A3B57; --edge: #3A2E47; --track: #463955;
+  --fg: #F4EAF2; --fg-2: #D3C3D3; --muted-fg: #AE9DB3; --tint: rgb(255 255 255 / 0.05);
+  --hero: var(--page);
+  --accent: #FF9A7A; --accent-hover: #FF8A66; --accent-text: #FFB39A; --accent-soft: rgb(255 154 122 / 0.16); --on-accent: #2A1F2C;
+  --radius: 20px; --display: "Inter", "Pretendard", sans-serif;
+  --room: url("monster/room-night.jpg"); --podium: url("monster/podium-night.jpg"); --mine: #4A3346; --cubby: #2A2034; --shelf: #8A5E3E;
 }
 html[data-skin="monster"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-theme="light"] {
-  --page: #E4E2FF; --surface: rgb(255 255 255 / 0.82); --card: #F1EEFF; --border: rgb(122 92 240 / 0.14); --edge: #ECE8FB; --track: #E6E1F8;
-  --fg: #2A2540; --fg-2: #5D5680; --muted-fg: #8A83A8; --tint: rgb(42 37 64 / 0.04);
-  --hero: linear-gradient(170deg, #B9C6FF, #CDBBFF 50%, #E9D7FF);
-  --accent: #7A5CF0; --accent-hover: #6A4AE6; --accent-text: #6243D8; --accent-soft: rgb(122 92 240 / 0.12); --on-accent: #FFFFFF;
+  --page: #FBEFE7; --surface: #FFFFFF; --card: #FFF7F2; --border: #F1DDD2; --edge: #F5E6DD; --track: #F3E6DE;
+  --fg: #3A2E2A; --fg-2: #6A5850; --muted-fg: #9A8578; --tint: rgb(58 46 42 / 0.04);
+  --accent: #F07A5A; --accent-hover: #E86A48; --accent-text: #D5603F; --accent-soft: rgb(240 122 90 / 0.12); --on-accent: #FFFFFF;
+  --room: url("monster/room.jpg"); --podium: url("monster/podium.jpg"); --mine: #FFE6DC; --cubby: #F8E3D8; --shelf: #E0B48A;
 }
-html[data-skin="monster"] body { background: var(--hero) fixed; }
 html[data-skin="monster"] main > section, html[data-skin="monster"] .notice { border-radius: var(--radius); border-color: transparent; box-shadow: 0 10px 24px -16px rgb(60 40 120 / 0.55); }
 html[data-skin="monster"] .tab[aria-selected="true"] { color: var(--accent-text); }
 html[data-skin="monster"] .profile .avatar, html[data-skin="monster"] .trow .avatar { border-radius: 12px; }
@@ -541,8 +541,6 @@ html[data-skin="monster"] .brand-logo.whale { width: 30px; height: 30px; object-
 
 
 /* Monster: your partner on Today, the collection (dex), the podium and the partners on the board. */
-html[data-skin="monster"] main > section.monster-stage { display: flex; flex-direction: column; align-items: center; height: auto; padding: 8px 0 4px; background: radial-gradient(55% 55% at 50% 62%, rgb(255 255 255 / 0.5), transparent 70%); box-shadow: none; }
-html[data-skin="monster"] .monster-stage .monster-me { height: 190px; }
 .monster-say { position: relative; z-index: 1; margin-bottom: 4px; max-width: 86%; border-radius: 16px; padding: 7px 14px; background: var(--surface); color: var(--fg); font-size: 14px; font-weight: 800; text-align: center; box-shadow: 0 8px 18px -10px rgb(60 40 120 / 0.5); }
 .monster-say small { display: block; color: var(--muted-fg); font-size: 11.5px; font-weight: 600; }
 .monster-say::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--surface); border-bottom: 0; }
@@ -574,21 +572,6 @@ html[data-skin="monster"] main > section.dex-next { display: flex; align-items: 
 .dex-next small { color: var(--muted-fg); font-size: 11px; font-weight: 700; }
 .dex-next b { display: block; font-size: 13px; }
 .dex-next .num { color: var(--fg-2); font-size: 12px; }
-html[data-skin="monster"] main > section.podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 6px; padding: 6px 0 0; background: none; box-shadow: none; }
-.pod { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; cursor: pointer; }
-.pod .pod-monster { height: 92px; }
-.pod.p1 .pod-monster { height: 118px; }
-.pod .pod-monster img { display: block; height: 100%; width: auto; }
-.pod .pod-monster img.blink { position: absolute; inset: 0; opacity: 0; animation: monster-blink 5.3s steps(1) infinite; }
-.pod.p2 .pod-monster img.blink { animation-delay: 1.7s; }
-.pod.p3 .pod-monster img.blink { animation-delay: 3.1s; }
-.pod .pod-monster { position: relative; filter: drop-shadow(0 8px 8px rgb(60 40 120 / 0.3)); }
-.pod .avatar { position: absolute; top: 2px; right: 4px; border-radius: 8px; box-shadow: 0 0 0 2px var(--surface); }
-.pod b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.pod .num { font-size: 15px; font-weight: 700; }
-.pod .step { display: grid; place-items: center; width: 100%; height: 34px; margin-top: 4px; border-radius: 12px 12px 0 0; background: var(--surface); color: var(--accent-text); font-size: 20px; font-weight: 700; }
-.pod.p1 .step { height: 54px; background: linear-gradient(#FFE58A, #F2C24A); color: #8A5A00; }
-.pod.p2 .step { height: 44px; }
 html[data-skin="monster"] .face { position: relative; }
 html[data-skin="monster"] .face .buddy { position: absolute; right: -12px; bottom: -8px; width: 24px; height: 24px; object-fit: contain; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25)); }
 .trow.monster-chase { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; }
@@ -602,3 +585,34 @@ html[data-skin="monster"] .face .buddy { position: absolute; right: -12px; botto
 /* Shut for about a tenth of a second, twice close together now and then. */
 @keyframes monster-blink { 0%, 60% { opacity: 0; } 61%, 63% { opacity: 1; } 64%, 67% { opacity: 0; } 68%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink, .pod .pod-monster img.blink { animation: none; } }
+
+/* Monster's toy room: Today's partner on the rug, the top three on a felt podium, the collection on shelves. */
+html[data-skin="monster"] main > section.monster-stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 300px; padding: 0; overflow: hidden; background: var(--room) center 34% / cover; border-radius: 0 0 26px 26px; margin: -12px -12px 0; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
+html[data-skin="monster"] .monster-stage .monster-say { position: absolute; top: 14px; }
+html[data-skin="monster"] .monster-stage .monster-me { height: 160px; margin-bottom: 36px; filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.3)); }
+html[data-skin="monster"] .monster-stage .monster-name { position: absolute; bottom: 14px; margin: 0; }
+html[data-skin="monster"] .monster-stage .monster-role { display: none; }
+html[data-skin="monster"] main > section.podium { position: relative; display: block; padding: 0; overflow: hidden; aspect-ratio: 760 / 591; background: var(--podium) center / cover; border-radius: 22px; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
+html[data-skin="monster"] .podium .pod { position: absolute; transform: translate(-50%, -100%); }
+html[data-skin="monster"] .podium .pod.p1 { left: 49%; top: 44%; }
+html[data-skin="monster"] .podium .pod.p2 { left: 23%; top: 55%; }
+html[data-skin="monster"] .podium .pod.p3 { left: 76%; top: 60%; }
+html[data-skin="monster"] .podium .pod .pod-monster { height: 86px; }
+html[data-skin="monster"] .podium .pod.p1 .pod-monster { height: 108px; }
+html[data-skin="monster"] main > section.podium-names { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px 4px 2px; background: none; box-shadow: none; }
+.podium-names > div { display: flex; flex-direction: column; align-items: center; min-width: 0; cursor: pointer; }
+.podium-names .who-line { display: flex; align-items: center; gap: 5px; max-width: 100%; }
+.podium-names .avatar { border-radius: 7px; flex: none; }
+.podium-names b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.podium-names .num { font-size: 15px; font-weight: 700; }
+html[data-skin="monster"] .trow.self { background: var(--mine); }
+.mon .cubby { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 78px; margin-bottom: 4px; padding-bottom: 4px; border-radius: 12px; border-bottom: 4px solid var(--shelf); background: var(--cubby); box-shadow: inset 0 6px 10px -4px rgb(0 0 0 / 0.2); }
+html[data-skin="monster"] .mon { padding-top: 8px; }
+html[data-skin="monster"] .mon em { top: -7px; left: 50%; transform: translateX(-50%); }
+
+.pod { cursor: pointer; }
+.pod .pod-monster { position: relative; display: block; filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.35)); }
+.pod .pod-monster img { display: block; height: 100%; width: auto; }
+.pod .pod-monster img.blink { position: absolute; inset: 0; opacity: 0; animation: monster-blink 5.3s steps(1) infinite; }
+.pod.p2 .pod-monster img.blink { animation-delay: 1.7s; }
+.pod.p3 .pod-monster img.blink { animation-delay: 3.1s; }
