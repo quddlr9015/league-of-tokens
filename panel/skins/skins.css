@@ -587,7 +587,7 @@ html[data-skin="monster"] .face .buddy { position: absolute; right: -12px; botto
 @media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink, .pod .pod-monster img.blink { animation: none; } }
 
 /* Monster's toy room: Today's partner on the rug, the top three on a felt podium, the collection on shelves. */
-html[data-skin="monster"] main > section.monster-stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 300px; padding: 0; overflow: hidden; background: var(--room) center 34% / cover; border-radius: 0 0 26px 26px; margin: -12px -12px 0; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
+html[data-skin="monster"] main > section.monster-stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 300px; padding: 0; overflow: hidden; background: var(--room) center 34% / cover; border-radius: 22px; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
 html[data-skin="monster"] .monster-stage .monster-say { position: absolute; top: 14px; }
 html[data-skin="monster"] .monster-stage .monster-me { height: 160px; margin-bottom: 36px; filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.3)); }
 html[data-skin="monster"] .monster-stage .monster-name { position: absolute; bottom: 14px; margin: 0; }
