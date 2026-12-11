@@ -623,3 +623,6 @@ html[data-skin="monster"] .mon em { top: -7px; left: 50%; transform: translateX(
 .podium .podium-names > div:nth-child(1) { left: 20%; }
 .podium .podium-names > div:nth-child(2) { left: 49%; }
 .podium .podium-names > div:nth-child(3) { left: 79%; }
+/* Monster's felt tier patches keep their shape (the higher ones have ribbons). */
+html[data-skin="monster"] .emblem { object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.2)); }
+html[data-skin="monster"] .trow .emblem, html[data-skin="monster"] .tier-label .emblem { width: 18px; height: 18px; }

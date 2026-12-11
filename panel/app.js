@@ -287,7 +287,8 @@ function emblem(tier, size, className = '') {
   const id = tier === null ? 'iron' : TIERS[tier].id
   // The whale skins draw each level's creature; small, it stands in for the tier's mark.
   const folder = whale() ? 'skins/' + state.prefs.skin + '/' : 'skins/levels/'
-  const src = levels() ? folder + (tier === null ? 0 : paceLevel(tier)) + '.png' : skinPicture('tiers', id)
+  // Monster sews each tier as a felt patch (skins/monster/tiers/<id>.png).
+  const src = levels() ? folder + (tier === null ? 0 : paceLevel(tier)) + '.png' : monster() ? 'skins/monster/tiers/' + id + '.png' : skinPicture('tiers', id)
   return '<img class="emblem' + (tier === null ? ' unranked' : '') + (className ? ' ' + className : '') + '" src="' + src + '" width="' + size + '" height="' + size + '" alt="">'
 }
 
