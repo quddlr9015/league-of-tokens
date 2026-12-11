@@ -75,7 +75,11 @@ const state = {
     hiddenSkills: [],
     /** The daily chart: the last 7 or 30 days, in 'tokens' or 'cost'. */
     chartDays: 30,
-    chartMeasure: 'tokens',    /** Monster's partner monster (0 to 6) when signed out; signed in, the account's is used. */    partner: null
+    chartMeasure: 'tokens',
+    /** The period the Activity card shows: week, month or lifetime. */
+    recordPeriod: 'week',
+    /** Token Monster's room colour: peach, mint, sky, lemon or lilac. */
+    room: 'peach',    /** Monster's partner monster (0 to 6) when signed out; signed in, the account's is used. */    partner: null
   },
   /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
   avatars: {},
@@ -410,24 +414,19 @@ function tierCard(overview) {
 
 /** Today, this week and this month: the cost large, the tokens under it. */
 /** Today, this week and this month, and for a signed-in account everything it has uploaded. */
-function figures(overview) {
-  const figure = (label, totals, title = '') => '<div' + (title ? ' title="' + esc(title) + '"' : '') + '><small>' + label + '</small><span class="num">' + money(totals.cost) + '</span>' +
-    '<small class="num">' + t.tokensUnit(tokens(totals.tokens)) + '</small></div>'
-  const lifetime = overview.account?.lifetime
-  const since = lifetime && new Date(lifetime.since + '-01T00:00:00Z').toLocaleDateString(language, { year: 'numeric', month: 'long', timeZone: 'UTC' })
-  return '<div class="sum-figures' + (lifetime ? ' four' : '') + '">' + figure(t.today, overview.today) + figure(t.thisWeek, overview.week) + figure(t.thisMonth, overview.month) +
-    (lifetime ? figure(t.lifetime, lifetime, t.lifetimeSince(since)) : '') + '</div>'
-}
-
 /**
  * What every skin's daily chart shares: the last 7 or 30 days in tokens or cost and the buttons that choose them,
  * each day's amount, its line for the readout under the chart, and the day names under the bars (each weekday for a
  * week; for a month each Monday's date, with a line on Mondays, so any bar's day can be counted from them).
  */
-function dailyChart(overview) {
-  const span = state.prefs.chartDays
-  const inCost = state.prefs.chartMeasure === 'cost'
-  const days = overview.recent.slice(-span)
+function dailyChart(overview, slots = null) {
+  const span = slots ? slots.length : state.prefs.chartDays
+  // The Activity card's period chart is always in tokens; the whale skins keep their buttons.
+  const inCost = !slots && state.prefs.chartMeasure === 'cost'
+  const days = slots ?? overview.recent.slice(-span)
+  const past = days.filter((day) => !day.future)
+  const todayAt = Math.max(0, days.findIndex((day) => day.day === localToday()))
+  const lastAt = slots ? todayAt : days.length - 1
   const amountOfUsage = (usage) => (usage ? (inCost ? usage.cost : usage.tokens) : 0)
   const amountOf = (day) => Object.values(day.families).reduce((total, usage) => total + amountOfUsage(usage), 0)
   const sum = (day, field) => Object.values(day.families).reduce((total, usage) => total + usage[field], 0)
@@ -435,14 +434,19 @@ function dailyChart(overview) {
   const fullDay = (day) => dateOf(day).toLocaleDateString(language, { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' })
   const shortDate = (day) => dateOf(day).toLocaleDateString(language, { month: 'numeric', day: 'numeric', timeZone: 'UTC' }).replace(/\. /g, '/').replace(/\.$/, '')
   const shown = (amount) => (inCost ? money(amount) : tokens(amount))
-  const best = days.reduce((top, day) => (amountOf(day) > amountOf(top) ? day : top), days[0])
+  const best = past.reduce((top, day) => (amountOf(day) > amountOf(top) ? day : top), past[0])
   const names = days.map((day, index) => {
-    if (index === days.length - 1) return '<span class="today">' + t.todayAxis + '</span>'
+    // Today under its own bar; in the last column it keeps inside the chart's right edge.
+    if (index === lastAt) return '<span class="today' + (index === days.length - 1 ? ' end' : '') + '">' + t.todayAxis + '</span>'
     if (span <= 7) return '<span>' + dateOf(day.day).toLocaleDateString(language, { weekday: 'short', timeZone: 'UTC' }) + '</span>'
-    // A Monday right before today would run into "today".
-    return dateOf(day.day).getUTCDay() === 1 && index < days.length - 3 ? '<span>' + shortDate(day.day) + '</span>' : '<span></span>'
+    // A Monday right next to today would run into "today".
+    return dateOf(day.day).getUTCDay() === 1 && Math.abs(index - lastAt) > 2 ? '<span>' + shortDate(day.day) + '</span>' : '<span></span>'
   }).join('')
-  const mixTotal = Math.max(1, overview.mix.reduce((total, part) => total + part.tokens, 0))
+  // Each maker's share: of the period's days for a period chart, else of the last 30 days.
+  const mix = slots
+    ? overview.mix.map((part) => ({ family: part.family, tokens: days.reduce((total, day) => total + (day.families[part.family]?.tokens ?? 0), 0) })).filter((part) => part.tokens > 0)
+    : overview.mix
+  const mixTotal = Math.max(1, mix.reduce((total, part) => total + part.tokens, 0))
   const restLine = (whale() ? t.seaDeepest : t.chartBest)(shortDay(best.day), shown(amountOf(best)))
   return {
     span,
@@ -452,7 +456,7 @@ function dailyChart(overview) {
     shown,
     best,
     peak: Math.max(inCost ? 0.01 : 1, ...days.map(amountOf)),
-    average: days.reduce((total, day) => total + amountOf(day), 0) / days.length,
+    average: past.reduce((total, day) => total + amountOf(day), 0) / Math.max(1, past.length),
     totals: { tokens: days.reduce((total, day) => total + sum(day, 'tokens'), 0), cost: days.reduce((total, day) => total + sum(day, 'cost'), 0) },
     // The most used maker sits at the bottom of every bar, so the bars read alike.
     order: overview.mix.map((part) => part.family),
@@ -463,7 +467,7 @@ function dailyChart(overview) {
     dayNames: '<div class="day-names" style="--days:' + span + '">' + names + '</div>',
     // Under the chart: the day under the pointer, or else the biggest day; then each maker's share, when there are several.
     foot: '<div class="chart-foot"><small class="chart-readout num" data-rest="' + esc(restLine) + '">' + esc(restLine) + '</small>' +
-      (overview.mix.length > 1 ? '<span class="legend">' + overview.mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : '') + '</div>'
+      (mix.length > 1 ? '<span class="legend">' + mix.map((part) => '<span>' + familyDot(part.family) + familyLabel(part.family) + ' <b class="num">' + Math.round((part.tokens / mixTotal) * 100) + '%</b></span>').join('') + '</span>' : '') + '</div>'
   }
 }
 
@@ -473,24 +477,45 @@ const averageLine = (chart) => chart.average > 0
   : ''
 
 /**
- * The last 7 or 30 days as one bar a day, split by AI maker, with a scale on the left and the average across.
- * The total sits in the title line.
+ * The days a period's chart draws: this week Monday to Sunday, this month from the 1st to its last day (days still
+ * ahead are empty), or, for all time, the last 30 days.
+ */
+function recordDays(overview, period) {
+  if (period === 'lifetime') return overview.recent.slice(-30)
+  const today = localToday()
+  const first = period === 'week' ? shiftDay(today, -((new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7)) : today.slice(0, 8) + '01'
+  const days = []
+  for (let day = first; period === 'week' ? days.length < 7 : day.startsWith(first.slice(0, 8)); day = shiftDay(day, 1)) {
+    days.push(overview.recent.find((known) => known.day === day) ?? { day, families: {}, future: day > today })
+  }
+  return days
+}
+
+/**
+ * Activity's summary: a period (this week, this month, all time), its tokens large with what they would cost at API
+ * prices under them, and its days as bars split by AI maker, with a scale on the left and the average across.
  */
 function chartCard(overview) {
-  const chart = dailyChart(overview)
+  const lifetime = overview.account?.lifetime
+  const period = state.prefs.recordPeriod === 'lifetime' && !lifetime ? 'week' : state.prefs.recordPeriod
+  const chart = dailyChart(overview, recordDays(overview, period))
+  const totals = period === 'lifetime' ? lifetime : overview[period]
+  const details = [t.costWorth(money(totals.cost))]
+  // Commits only mean something to people who code on GitHub, so only they see them; the server keeps none for all time.
+  if (period !== 'lifetime' && overview.account && signedInWithGitHub(overview.account) && totals.commits > 0) details.push(t.commitCount(count(totals.commits)))
+  if (period === 'lifetime') details.push(t.lifetimeSince(new Date(lifetime.since + '-01T00:00:00Z').toLocaleDateString(language, { year: 'numeric', month: 'long', timeZone: 'UTC' })))
+  const periods = [['week', t.thisWeek], ['month', t.thisMonth], ...(lifetime ? [['lifetime', t.lifetime]] : [])]
   const bars = chart.days.map((day) => {
     const segments = chart.order.filter((family) => chart.amountOfUsage(day.families[family]) > 0)
-    if (segments.length === 0) return '<div class="bar empty' + chart.marks(day) + '"></div>'
+    if (segments.length === 0) return '<div class="bar empty' + (day.future ? ' future' : '') + chart.marks(day) + '"></div>'
     return '<div class="bar' + chart.marks(day) + '">' + segments.map((family) =>
       '<span style="height:' + (chart.amountOfUsage(day.families[family]) / chart.peak) * 100 + '%;--c:' + familyColor(family) + '"></span>').join('') + '</div>'
   }).join('')
   const scale = '<div class="chart-scale num"><span>' + chart.shown(chart.peak) + '</span><span>' + chart.shown(chart.peak / 2) + '</span><span>0</span></div>'
-  return '<section class="card chart-card">' + figures(overview) + '<h2>' + t.lastDays(chart.span) +
-    '<span class="chart-total"><span class="num">' + money(chart.totals.cost) + '</span><small>' +
-    // Commits only mean something to people who code on GitHub, so only they see them; they are counted for 30 days.
-    (overview.account && signedInWithGitHub(overview.account) && chart.span === 30
-      ? t.last30Detail(tokens(chart.totals.tokens), count(overview.last30.commits))
-      : t.tokensUnit(tokens(chart.totals.tokens))) + '</small></span></h2>' + chart.controls +
+  return '<section class="card chart-card">' + segmented('record-period', periods, period) +
+    '<div class="record-hero"><span class="num big">' + tokens(totals.tokens) + '<small>' + t.tokens + '</small></span><small class="num">' + esc(details.join(' · ')) + '</small></div>' +
+    // All time has no days of its own to draw, so it shows the last 30 and says so.
+    (period === 'lifetime' ? '<h2>' + t.lastDays(30) + '</h2>' : '') +
     '<div class="chart-wrap">' + scale + '<div class="chart" style="--days:' + chart.span + '">' + bars + averageLine(chart) + '</div></div>' +
     chart.dayNames + chart.foot + '</section>'
 }
@@ -582,9 +607,10 @@ function limitsCard(overview) {
  * subscriptions' limits. The rest of the usage (periods, the 30 days, models) is on the Activity tab (activityTab).
  */
 function todayTab(overview) {
-  const hero = '<section class="today-hero"><small>' + t.today + '</small><span class="num big">' + money(overview.today.cost) + '</span>' +
-    '<span class="num">' + t.tokensUnit(tokens(overview.today.tokens)) + '</span>' +
-    '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + money(overview.week.cost) + '</span><span class="num muted">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span></div></section>'
+  // Tokens lead, as on the boards; the cost is what they would be at API prices, not what was paid.
+  const hero = '<section class="today-hero"><small>' + t.today + '</small><span class="num big">' + tokens(overview.today.tokens) + '<small>' + t.tokens + '</small></span>' +
+    '<span class="num">' + esc(t.costWorth(money(overview.today.cost))) + '</span>' +
+    '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span><span class="num muted">' + esc(t.costWorth(money(overview.week.cost))) + '</span></div></section>'
   // The whale skins show today as the sea your creature swims in.
   if (whale()) return (overview.account ? '' : signInCard(overview)) + seaToday(overview)
   const top = monster() ? monsterToday(overview, hero) : hero + streakCard(overview)
@@ -632,7 +658,6 @@ function monsterStage(overview) {
   const average = past.length ? past.reduce((sum, amount) => sum + amount, 0) / past.length : 0
   const full = average ? Math.round((overview.today.tokens / average) * 100) : null
   const stage = '<section class="monster-stage">' + monsterPicture(partner) +
-    '<button class="monster-name" data-action="tab" data-value="dex">' + esc(t.monsterNames[partner]) + '</button>' +
     '<small class="monster-role">' + t.partnerLabel + '</small></section>'
   const belly = full === null ? '' : '<div class="belly" title="' + esc(t.bellyNote(tokens(average))) + '"><span>' + t.bellyTitle + '</span>' +
     '<div class="belly-bar"><i style="width:' + Math.min(100, full) + '%"></i></div><b class="num">' + full + '%</b></div>'
@@ -656,21 +681,6 @@ function dexTab(overview) {
   return '<div class="dex-head"><b>' + t.dexTitle + '</b><span class="num">' + dex.filter((share) => share >= 1).length + ' / ' + dex.length + '</span></div>' +
     '<div class="dex">' + cards + '</div><p class="dex-hint">' + t.dexPick + '</p>' + nextCard
 }
-
-/** Monster's top three on their partners, on a podium: second, first, third. */
-function monsterPodium(entries) {
-  const top = [2, 1, 3].map((place) => entries.find((entry) => entry.rank === place)).filter(Boolean)
-  if (top.length < 3) return ''
-  const stand = top.map((entry) => '<div class="pod p' + entry.rank + '"' + playerAction(entry) + '>' + monsterPicture(partnerOfEntry(entry) ?? 0, 'pod-monster') + '</div>').join('')
-  const names = top.map((entry) => '<div' + playerAction(entry) + '><span class="who-line">' + avatar(entry.login, 16, pictureOf(entry)) + '<b>' + esc(entry.login) + '</b></span>' +
-    '<span class="num">' + tokens(entry.tokens) + '</span></div>').join('')
-  // Each name stands on the floor under its own step, so a monster and its owner read together.
-  return '<section class="podium">' + stand + '<div class="podium-names">' + names + '</div></section>'
-}
-
-
-/** Someone's partner monster on a board: yours from this panel, so a new pick shows at once; others' from the server. */
-const partnerOfEntry = (entry) => (idOf(entry) === myId() ? myPartner(state.overview) : Number.isInteger(entry.partner) ? entry.partner : null)
 
 /**
  * The whale skins' today, as the mockup drew it: the sea from edge to edge with your picture and a depth gauge, your
@@ -968,7 +978,7 @@ function rankTable(board, me) {
     if (entry.rank !== rank) return row(entry)
     const above = (board.nearby ?? board.entries).find((other) => other.rank === rank - 1)
     const gap = above ? tokens(Math.max(0, above.tokens - mine.tokens)) : ''
-    // In Monster the line cheers you on toward the one above; the monsters stay on the podium and Today.
+    // In Monster the line cheers you on toward the one above; the monsters stay on Today.
     const chase = !above ? '' : monster()
       ? '<div class="trow chase monster-chase"><span>' + t.monsterChase(esc(above.login), '<b class="num">' + gap + '</b>') + '</span></div>'
       : '<div class="trow chase num">▲ ' + t.toPass(esc(above.login), t.tokensUnit(gap)) + '</div>'
@@ -1156,8 +1166,6 @@ function rankingTab(overview) {
   if (!overview.account) parts.push(signInCard(overview))
   // The full ranking has no row of yours on most pages, so it keeps your place above it; the summary shows your row.
   else if (board && state.boardPage !== null) parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
-  // Monster stands the top three on a podium, with their partners, over the summary.
-  if (monster() && board && state.boardPage === null) parts.push(monsterPodium(board.entries))
   // The board is worldwide for now; the country filter comes back with the countries' board.
   parts.push(boardSection(board, familyDropdown(), ''))
   if (state.boardError) parts.push(notice(t.boardFailed, state.boardError, 'error'))
@@ -1273,11 +1281,13 @@ function languageSetting() {
 }
 
 /** A chosen theme is set on the page; without one, the stylesheet follows the 'dark' class Orca or the app sets. */
-/** Token Monster's rooms, one a day in turn; the room colours the whole panel (skins.css, data-room). */
+/**
+ * Token Monster's rooms; the chosen one colours the whole panel (skins.css, data-room). Peach is the light and dark
+ * look; each other room is a look of its own, in its daytime colours.
+ */
 const ROOMS = ['peach', 'mint', 'sky', 'lemon', 'lilac']
 function applyRoom() {
-  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000)
-  if (monster()) document.documentElement.dataset.room = ROOMS[day % ROOMS.length]
+  if (monster()) document.documentElement.dataset.room = state.prefs.room
   else delete document.documentElement.dataset.room
 }
 
@@ -1285,8 +1295,10 @@ function applyTheme() {
   applyRoom()
   if (state.prefs.skin === 'classic') delete document.documentElement.dataset.skin
   else document.documentElement.dataset.skin = state.prefs.skin
-  if (state.prefs.theme === 'system') delete document.documentElement.dataset.theme
-  else document.documentElement.dataset.theme = state.prefs.theme
+  // Token Monster's rooms other than peach have one look each, in their daytime colours.
+  const theme = monster() && state.prefs.room !== 'peach' ? 'light' : state.prefs.theme
+  if (theme === 'system') delete document.documentElement.dataset.theme
+  else document.documentElement.dataset.theme = theme
 }
 
 /** The username field in the account window. */
@@ -1726,10 +1738,14 @@ function settingsWindow(overview) {
   // Every skin in light and in dark, side by side: a card sets both. Someone still following the system from before
   // keeps it until they pick a card; the card marked is the one showing now.
   const dark = state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && document.documentElement.classList.contains('dark'))
+  // Token Monster's other rooms are looks of their own, next to its light and dark (the peach room by day and at night).
+  const looksOf = (id) => [['light', t.themeLight], ['dark', t.themeDark], ...(id === 'monster' ? ROOMS.slice(1).map((room) => [room, t.roomNames[room]]) : [])]
+  const chosen = (id, look) => id === state.prefs.skin && (ROOMS.includes(look) ? state.prefs.room === look
+    : dark === (look === 'dark') && (id !== 'monster' || state.prefs.room === 'peach'))
   const cards = SKINS.map(([id, name]) => '<div class="skin-pair"><div class="skin-pair-name"><b>' + name + '</b><small>' + t.skinNotes[id] + '</small></div>' +
-    [['light', t.themeLight], ['dark', t.themeDark]].map(([mode, label]) =>
-      '<button type="button" class="skin-card" data-action="skin-look" data-value="' + id + ':' + mode + '" aria-pressed="' + (id === state.prefs.skin && dark === (mode === 'dark')) + '">' +
-      '<img src="skins/previews/' + id + '-' + mode + '.png" alt=""><span class="skin-name">' + label + '</span></button>').join('') + '</div>').join('')
+    '<div class="skin-looks' + (id === 'monster' ? ' many' : '') + '">' + looksOf(id).map(([look, label]) =>
+      '<button type="button" class="skin-card" data-action="skin-look" data-value="' + id + ':' + look + '" aria-pressed="' + chosen(id, look) + '">' +
+      '<img src="skins/previews/' + id + '-' + look + '.png" alt=""><span class="skin-name">' + label + '</span></button>').join('') + '</div></div>').join('')
   const visibility = account ? '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
     (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
@@ -2285,8 +2301,10 @@ const ACTIONS = {
     choose({})
   },
   'skin-look': (value) => {
-    const [skin, mode] = value.split(':')
-    state.prefs.theme = mode
+    const [skin, look] = value.split(':')
+    const room = ROOMS.includes(look) ? look : 'peach'
+    state.prefs.theme = room === 'peach' ? look : 'light'
+    if (skin === 'monster') state.prefs.room = room
     ACTIONS.skin(skin)
   },
 
@@ -2305,6 +2323,7 @@ const ACTIONS = {
     if (state.overview.account) void run('partner.set', { partner: Number(value) })
   },
   'chart-measure': (value) => choose({ chartMeasure: value }),
+  'record-period': (value) => choose({ recordPeriod: value }),
   'skill-service': (value) => { state.skillService = value; render() },
   'skill-hide': (name) => choose({ hiddenSkills: [...state.prefs.hiddenSkills, name] }),
   'skill-show': (name) => choose({ hiddenSkills: state.prefs.hiddenSkills.filter((hidden) => hidden !== name) }),
@@ -2591,6 +2610,7 @@ state.prefs.country = 'all'
 if (state.prefs.skin === 'whale-doodle') state.prefs.skin = 'whale-sticker'
 // Preferences saved before skins (or with one taken out) open on Token Monster.
 if (!SKINS.some(([id]) => id === state.prefs.skin)) state.prefs.skin = 'monster'
+if (!ROOMS.includes(state.prefs.room)) state.prefs.room = 'peach'
 seenPlaces = (await orca.storage.get(SEEN_KEY).catch(() => null)) ?? {}
 applyTheme()
 applyLanguage()

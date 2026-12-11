@@ -703,9 +703,10 @@ impl Worker {
             }
         }
         let totals = |(tokens, cost, commits): (i64, f64, usize)| json!({ "tokens": tokens, "cost": cost, "commits": commits });
-        let recent: Vec<Value> = (0..30)
+        // 31 days, so the panel can draw a whole month as well as the last 30 days.
+        let recent: Vec<Value> = (0..31)
             .map(|index| {
-                let day = local_day(now - (29 - index) * DAY_MS);
+                let day = local_day(now - (30 - index) * DAY_MS);
                 let families = per_day.remove(&day).unwrap_or_default();
                 json!({ "day": day, "families": families })
             })

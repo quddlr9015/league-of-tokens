@@ -60,18 +60,12 @@ html[data-skin] .profile { background: var(--surface); }
 html[data-skin="pace"] main > section:not(.board):not(.profile):not(.me-bar) { background: none; border: 0; border-radius: 0; padding: 12px 2px; }
 html[data-skin="pace"] main > section + section:not(.board) { border-top: 1px solid var(--border); }
 html[data-skin="pace"] .card > h2 { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted-fg); }
-html[data-skin="pace"] .sum-figures, html[data-skin="pace"] .sum-figures.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
-html[data-skin="pace"] .sum-figures div { background: none; padding: 0; }
-html[data-skin="pace"] .sum-figures span.num, html[data-skin="pace"] .sum-figures.four span.num { font-size: 26px; letter-spacing: -0.03em; }
-html[data-skin="pace"] .sum-figures div:first-child span.num { color: var(--accent-text); }
-html[data-skin="pace"] .sum-figures small:first-child { text-transform: uppercase; letter-spacing: 0.05em; font-size: 10.5px; font-weight: 700; }
 html[data-skin="pace"] .tab[aria-selected="true"] { color: var(--accent-text); }
 html[data-skin="pace"] .tab[aria-selected="true"]::after { border-bottom-width: 3px; }
 html[data-skin="pace"] .limit-bar .meter { height: 7px; }
 html[data-skin="pace"] .p-name { font-size: 20px; letter-spacing: -0.03em; }
 
 
-html[data-skin] .sum-figures small.num { font-size: 12px; letter-spacing: 0; color: var(--fg-2); }
 /* The tier bar: flat, in the next tier's colour, wherever it is drawn. */
 html[data-skin] .progress-track i { background: var(--accent) !important; }
 
@@ -519,20 +513,20 @@ html[data-skin^="whale"] .dive-sea { height: 170px; }
 
 
 
-/* Monster: a plush felt toy room (skins/monster/room*.jpg, podium*.jpg), at night in dark; warm white cards, coral accent. */
+/* Monster: a plush felt toy room (skins/monster/room*.jpg), at night in dark; warm white cards, coral accent. */
 html[data-skin="monster"] {
   --page: #211A2B; --surface: #33283F; --card: #3B2F48; --border: #4A3B57; --edge: #3A2E47; --track: #463955;
   --fg: #F4EAF2; --fg-2: #D3C3D3; --muted-fg: #AE9DB3; --tint: rgb(255 255 255 / 0.05);
   --hero: var(--page);
   --accent: #FF9A7A; --accent-hover: #FF8A66; --accent-text: #FFB39A; --accent-soft: rgb(255 154 122 / 0.16); --on-accent: #2A1F2C;
   --radius: 20px; --display: "Inter", "Pretendard", sans-serif;
-  --room: url("monster/room-night.jpg"); --podium: url("monster/podium-night.jpg"); --mine: #4A3346; --cubby: #2A2034; --shelf: #8A5E3E;
+  --room: url("monster/room-night.jpg"); --mine: #4A3346; --cubby: #2A2034; --shelf: #8A5E3E;
 }
 html[data-skin="monster"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-theme="light"] {
   --page: #FBEFE7; --surface: #FFFFFF; --card: #FFF7F2; --border: #F1DDD2; --edge: #F5E6DD; --track: #F3E6DE;
   --fg: #3A2E2A; --fg-2: #6A5850; --muted-fg: #9A8578; --tint: rgb(58 46 42 / 0.04);
   --accent: #F07A5A; --accent-hover: #E86A48; --accent-text: #D5603F; --accent-soft: rgb(240 122 90 / 0.12); --on-accent: #FFFFFF;
-  --room: url("monster/room.jpg"); --podium: url("monster/podium.jpg"); --mine: #FFE6DC; --cubby: #F8E3D8; --shelf: #E0B48A;
+  --room: url("monster/room.jpg"); --mine: #FFE6DC; --cubby: #F8E3D8; --shelf: #E0B48A;
 }
 html[data-skin="monster"] main > section, html[data-skin="monster"] .notice { border-radius: var(--radius); border-color: transparent; box-shadow: 0 10px 24px -16px rgb(60 40 120 / 0.55); }
 html[data-skin="monster"] .tab[aria-selected="true"] { color: var(--accent-text); }
@@ -540,8 +534,7 @@ html[data-skin="monster"] .profile .avatar, html[data-skin="monster"] .trow .ava
 html[data-skin="monster"] .brand-logo.whale { width: 30px; height: 30px; object-fit: contain; border-radius: 0; background: none; }
 
 
-/* Monster: your partner on Today, the collection (dex), the podium and the partners on the board. */
-.monster-name { margin-top: -10px; position: relative; border: 0; border-radius: 10px; padding: 2px 12px; background: var(--accent); color: var(--on-accent); font: 800 13px var(--ui); cursor: pointer; }
+/* Monster: your partner on Today, the collection (dex). */
 .monster-role { margin-top: 3px; color: var(--muted-fg); font-size: 11px; }
 html[data-skin="monster"] main > section.belly { padding: 11px 14px; }
 .belly-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
@@ -581,44 +574,18 @@ html[data-skin="monster"] .face .buddy { position: absolute; right: -12px; botto
 @keyframes monster-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.025, 0.975) translateY(1px); } }
 /* Shut for about a tenth of a second, twice close together now and then. */
 @keyframes monster-blink { 0%, 60% { opacity: 0; } 61%, 63% { opacity: 1; } 64%, 67% { opacity: 0; } 68%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink, .pod .pod-monster img.blink { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink { animation: none; } }
 
-/* Monster's toy room: Today's partner on the rug, the top three on a felt podium, the collection on shelves. */
+/* Monster's toy room: Today's partner on the rug, the collection on shelves. */
 html[data-skin="monster"] main > section.monster-stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: auto; aspect-ratio: 4 / 3; max-height: 340px; flex-shrink: 0; padding: 0; overflow: hidden; background: var(--room) center 58% / cover; border-radius: 22px; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
 html[data-skin="monster"] .monster-stage .monster-me { height: 60%; margin-bottom: 40px; filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.3)); }
-html[data-skin="monster"] .monster-stage .monster-name { position: absolute; bottom: 14px; margin: 0; }
 html[data-skin="monster"] .monster-stage .monster-role { display: none; }
-html[data-skin="monster"] main > section.podium { position: relative; display: block; padding: 0; overflow: hidden; aspect-ratio: 760 / 591; background: var(--podium) center / cover; border-radius: 22px; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
-html[data-skin="monster"] .podium .pod { position: absolute; transform: translate(-50%, -100%); }
-html[data-skin="monster"] .podium .pod.p1 { left: 49%; top: 44%; }
-html[data-skin="monster"] .podium .pod.p2 { left: 23%; top: 55%; }
-html[data-skin="monster"] .podium .pod.p3 { left: 76%; top: 60%; }
-html[data-skin="monster"] .podium .pod .pod-monster { height: 86px; }
-html[data-skin="monster"] .podium .pod.p1 .pod-monster { height: 108px; }
-.podium-names .who-line { display: flex; align-items: center; gap: 5px; max-width: 100%; }
-.podium-names .avatar { border-radius: 7px; flex: none; }
-.podium-names b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.podium-names .num { font-size: 15px; font-weight: 700; }
 html[data-skin="monster"] .trow.self { background: var(--mine); }
 .mon .cubby { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 78px; margin-bottom: 4px; padding-bottom: 4px; border-radius: 12px; border-bottom: 4px solid var(--shelf); background: var(--cubby); box-shadow: inset 0 6px 10px -4px rgb(0 0 0 / 0.2); }
 html[data-skin="monster"] .mon { padding-top: 8px; }
 html[data-skin="monster"] .mon em { top: -7px; left: 50%; transform: translateX(-50%); }
 
-.pod { cursor: pointer; }
-.pod .pod-monster { position: relative; display: block; filter: drop-shadow(0 8px 6px rgb(0 0 0 / 0.35)); }
-.pod .pod-monster img { display: block; height: 100%; width: auto; }
-.pod .pod-monster img.blink { position: absolute; inset: 0; opacity: 0; animation: monster-blink 5.3s steps(1) infinite; }
-.pod.p2 .pod-monster img.blink { animation-delay: 1.7s; }
-.pod.p3 .pod-monster img.blink { animation-delay: 3.1s; }
 
-.podium .podium-names { position: absolute; left: 0; right: 0; bottom: 6%; height: 0; }
-.podium .podium-names > div { position: absolute; top: 0; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; width: 28%; padding: 3px 6px 2px; border-radius: 10px; background: var(--surface); box-shadow: 0 6px 12px -8px rgb(0 0 0 / 0.5); cursor: pointer; }
-.podium .podium-names .who-line { gap: 4px; }
-.podium .podium-names b { font-size: 11px; }
-.podium .podium-names .num { font-size: 13px; line-height: 1.1; }
-.podium .podium-names > div:nth-child(1) { left: 20%; }
-.podium .podium-names > div:nth-child(2) { left: 49%; }
-.podium .podium-names > div:nth-child(3) { left: 79%; }
 /* Monster's felt tier patches keep their shape (the higher ones have ribbons). */
 html[data-skin="monster"] .emblem { object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.2)); }
 html[data-skin="monster"] .trow .emblem, html[data-skin="monster"] .tier-label .emblem { width: 18px; height: 18px; }
@@ -663,15 +630,12 @@ html[data-skin="monster"] .ob-sign .button { height: 44px; }
 
 
 
-/* Token Monster's rooms: each day a room (peach, mint, sky, lemon, lilac; data-room) and the whole panel in its colours,
-   by day in light and at night in dark. Peach is the skin's own colours above; lemon keeps the peach night. */
-html[data-skin="monster"][data-room="mint"] { --page:#12211E; --surface:#1B302B; --card:#213A34; --border:#2C4A42; --edge:#25403A; --track:#2B463F; --fg:#E8F5EF; --fg-2:#BFD8CC; --muted-fg:#8FAFA2; --accent:#5ED6A0; --accent-hover:#4CC991; --accent-text:#7FE3B6; --accent-soft:rgb(94 214 160 / 0.16); --on-accent:#0E1F18; --mine:#24493D; --cubby:#172925; --room:url("monster/room-night-mint.jpg"); --podium:url("monster/podium-night-mint.jpg"); }
-html[data-skin="monster"][data-room="mint"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="mint"][data-theme="light"] { --page:#EAF6EE; --card:#F5FBF7; --border:#D3EBDC; --edge:#E0F1E6; --track:#DCEFE3; --fg:#24382D; --fg-2:#4F6658; --muted-fg:#7E9587; --accent:#2FA36B; --accent-hover:#24935D; --accent-text:#1E8754; --accent-soft:rgb(47 163 107 / 0.13); --mine:#D7F0E1; --cubby:#E1F2E7; --room:url("monster/room-mint.jpg"); --podium:url("monster/podium-mint.jpg"); }
-html[data-skin="monster"][data-room="sky"] { --page:#141A2E; --surface:#1D2540; --card:#232C4C; --border:#2F3A60; --edge:#283256; --track:#2E3860; --fg:#ECF0FF; --fg-2:#C3CBEA; --muted-fg:#8E98C2; --accent:#8FA8FF; --accent-hover:#7C97FF; --accent-text:#AFC0FF; --accent-soft:rgb(143 168 255 / 0.16); --on-accent:#131A33; --mine:#2C3868; --cubby:#19203A; --room:url("monster/room-night-sky.jpg"); --podium:url("monster/podium-night-sky.jpg"); }
-html[data-skin="monster"][data-room="sky"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="sky"][data-theme="light"] { --page:#ECF0FF; --card:#F6F8FF; --border:#D8DFF7; --edge:#E4E9FB; --track:#E0E6FA; --fg:#262C48; --fg-2:#545B80; --muted-fg:#858CAB; --accent:#5B7CF0; --accent-hover:#4A6BE6; --accent-text:#3F5FD6; --accent-soft:rgb(91 124 240 / 0.13); --mine:#DFE6FF; --cubby:#E4E9FB; --room:url("monster/room-sky.jpg"); --podium:url("monster/podium-sky.jpg"); }
-html[data-skin="monster"][data-room="lemon"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="lemon"][data-theme="light"] { --page:#FFF6DA; --card:#FFFBEE; --border:#F1E3B4; --edge:#F7ECCB; --track:#F5EBC8; --fg:#3A3020; --fg-2:#6A5A3E; --muted-fg:#9A8A68; --accent:#F08A3C; --accent-hover:#E57A2A; --accent-text:#CF6A1E; --accent-soft:rgb(240 138 60 / 0.13); --mine:#FFE9C7; --cubby:#FBEFCF; --room:url("monster/room-lemon.jpg"); --podium:url("monster/podium-lemon.jpg"); }
-html[data-skin="monster"][data-room="lilac"] { --page:#1E1529; --surface:#2B1F3A; --card:#332545; --border:#45325B; --edge:#3B2B50; --track:#432F59; --fg:#F3E9FA; --fg-2:#D2C0E0; --muted-fg:#A994BC; --accent:#D79BFF; --accent-hover:#CC86FF; --accent-text:#E3B6FF; --accent-soft:rgb(215 155 255 / 0.16); --on-accent:#241631; --mine:#4A2F60; --cubby:#241A31; --room:url("monster/room-night-lilac.jpg"); --podium:url("monster/podium-night-lilac.jpg"); }
-html[data-skin="monster"][data-room="lilac"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="lilac"][data-theme="light"] { --page:#F3EAFB; --card:#FAF5FE; --border:#E5D6F2; --edge:#EFE3F8; --track:#EBDFF6; --fg:#35263F; --fg-2:#604E6D; --muted-fg:#8F7E9C; --accent:#B05FD8; --accent-hover:#A04FCB; --accent-text:#9440BF; --accent-soft:rgb(176 95 216 / 0.13); --mine:#F0DEFA; --cubby:#EFE3F8; --room:url("monster/room-lilac.jpg"); --podium:url("monster/podium-lilac.jpg"); }
+/* Token Monster's rooms (data-room), chosen as skins: the whole panel in the room's colours. Peach is the skin's own
+   light and dark above; mint, sky, lemon and lilac are one look each, in daytime colours (the panel sets them light). */
+html[data-skin="monster"][data-room="mint"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="mint"][data-theme="light"] { --page:#EAF6EE; --card:#F5FBF7; --border:#D3EBDC; --edge:#E0F1E6; --track:#DCEFE3; --fg:#24382D; --fg-2:#4F6658; --muted-fg:#7E9587; --accent:#2FA36B; --accent-hover:#24935D; --accent-text:#1E8754; --accent-soft:rgb(47 163 107 / 0.13); --mine:#D7F0E1; --cubby:#E1F2E7; --room:url("monster/room-mint.jpg"); }
+html[data-skin="monster"][data-room="sky"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="sky"][data-theme="light"] { --page:#ECF0FF; --card:#F6F8FF; --border:#D8DFF7; --edge:#E4E9FB; --track:#E0E6FA; --fg:#262C48; --fg-2:#545B80; --muted-fg:#858CAB; --accent:#5B7CF0; --accent-hover:#4A6BE6; --accent-text:#3F5FD6; --accent-soft:rgb(91 124 240 / 0.13); --mine:#DFE6FF; --cubby:#E4E9FB; --room:url("monster/room-sky.jpg"); }
+html[data-skin="monster"][data-room="lemon"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="lemon"][data-theme="light"] { --page:#FFF6DA; --card:#FFFBEE; --border:#F1E3B4; --edge:#F7ECCB; --track:#F5EBC8; --fg:#3A3020; --fg-2:#6A5A3E; --muted-fg:#9A8A68; --accent:#F08A3C; --accent-hover:#E57A2A; --accent-text:#CF6A1E; --accent-soft:rgb(240 138 60 / 0.13); --mine:#FFE9C7; --cubby:#FBEFCF; --room:url("monster/room-lemon.jpg"); }
+html[data-skin="monster"][data-room="lilac"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="lilac"][data-theme="light"] { --page:#F3EAFB; --card:#FAF5FE; --border:#E5D6F2; --edge:#EFE3F8; --track:#EBDFF6; --fg:#35263F; --fg-2:#604E6D; --muted-fg:#8F7E9C; --accent:#B05FD8; --accent-hover:#A04FCB; --accent-text:#9440BF; --accent-soft:rgb(176 95 216 / 0.13); --mine:#F0DEFA; --cubby:#EFE3F8; --room:url("monster/room-lilac.jpg"); }
 
 
 html[data-skin="monster"] .today-hero { padding: 10px 14px; row-gap: 0; }

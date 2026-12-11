@@ -152,15 +152,6 @@ main > section.profile {
 .progress-text b { color: var(--fg); font-weight: 700; }
 
 /* Record: today, this week, this month */
-.sum-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.sum-figures.four { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.sum-figures.four div { padding: 6px 7px; }
-.sum-figures.four span.num { font-size: 17px; }
-.sum-figures.four small.num { font-size: 11.5px; }
-.sum-figures div { min-width: 0; padding: 6px 9px; border-radius: 8px; background: var(--card); }
-.sum-figures small { display: block; color: var(--muted-fg); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sum-figures .num { display: block; margin-top: 1px; font-size: 19px; font-weight: 800; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sum-figures small.num { margin-top: 1px; font-size: 12px; font-weight: 600; line-height: 1.2; color: var(--fg-2); }
 
 /* Record: the last 30 days */
 .legend { display: flex; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted-fg); font-size: 11px; font-weight: 600; }
@@ -169,6 +160,12 @@ main > section.profile {
 .chart-total .num { font-size: 16px; font-weight: 800; line-height: 1.1; color: var(--fg); }
 .chart-total small { color: var(--muted-fg); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chart-card > h2 { margin: 12px 0 8px; }
+.chart-card > .segmented { display: flex; }
+.chart-card > .segmented button { flex: 1; justify-content: center; }
+.record-hero { display: flex; flex-direction: column; margin: 12px 0 10px; }
+.record-hero .big { font-size: 34px; font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; color: var(--fg); }
+.record-hero .big small, .today-hero .big small { margin-left: 4px; font-size: 14px; font-weight: 700; letter-spacing: 0; color: var(--fg-2); }
+.record-hero > small { margin-top: 2px; color: var(--fg-2); font-size: 12.5px; }
 .standing { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 12px; white-space: nowrap; overflow: hidden; }
 .standing .muted { overflow: hidden; text-overflow: ellipsis; }
 .standing[data-action] { cursor: pointer; }
@@ -207,7 +204,8 @@ main > section.profile {
 .chart-average span { position: absolute; right: 0; bottom: 2px; padding: 0 5px; border-radius: 6px; background: var(--card, var(--surface)); color: var(--accent-text); font-size: 9.5px; font-weight: 800; }
 .day-names { display: grid; grid-template-columns: repeat(var(--days, 30), 1fr); gap: 2px; margin: 4px 0 0 47px; font-size: 10px; font-weight: 700; color: var(--muted-fg); }
 .day-names span { display: flex; justify-content: center; white-space: nowrap; }
-.day-names .today { justify-content: flex-end; color: var(--accent-text); font-weight: 800; }
+.day-names .today { color: var(--accent-text); font-weight: 800; }
+.day-names .today.end { justify-content: flex-end; }
 .chart-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
 .chart-readout { flex-basis: 100%; font-size: 11.5px; font-weight: 800; color: var(--fg-2); }
 .chart-foot .legend { display: flex; gap: 8px; font-size: 11px; color: var(--muted-fg); }
@@ -570,8 +568,7 @@ img.avatar { object-fit: cover; background: var(--card); }
   .thead, .trow { grid-template-columns: 20px 1fr 50px 54px; gap: 6px; padding: 0 10px; }
   .trow .who { gap: 6px; }
   .trow .val { font-size: 15px; }
-  .sum-figures .num { font-size: 19px; }
-}
+  }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation: none !important; }
 }
@@ -719,7 +716,9 @@ html.dark:not([data-theme="light"]) .skin-card .for-light, html[data-theme="dark
 .brand:has(.header-gear) .site-link .icon { width: 14px; height: 14px; }
 /* Settings window, skins: each skin a row with its light and dark cards. */
 .skin-pairs { display: flex; flex-direction: column; gap: 14px; }
-.skin-pair { display: grid; grid-template-columns: 150px repeat(2, minmax(0, 220px)); gap: 12px; align-items: start; }
+.skin-pair { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: start; }
+.skin-looks { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); gap: 12px; }
+.skin-looks.many { grid-template-columns: repeat(3, minmax(0, 150px)); }
 .skin-pair-name { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; }
 .skin-pair-name b { font-size: 15px; }
 .skin-pair-name small { font-size: 11.5px; color: var(--muted-fg); line-height: 1.4; }
