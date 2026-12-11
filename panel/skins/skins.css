@@ -653,3 +653,15 @@ html[data-skin="monster"] .ob-skin[aria-pressed="true"] { border: 2px solid var(
 .ob-hello img { height: 96px; width: auto; filter: drop-shadow(0 8px 8px rgb(0 0 0 / 0.2)); }
 .ob-hello span { margin-bottom: 40px; padding: 7px 12px; border-radius: 16px 16px 16px 4px; background: var(--surface); font-size: 13px; font-weight: 800; box-shadow: 0 6px 14px -8px rgb(0 0 0 / 0.4); }
 
+
+/* Token Monster's placement: one centred card, the patch over its tier, the place on one line. */
+html[data-skin="monster"] .ob-place { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 4px 0 18px; padding: 18px 16px 16px; border-radius: 22px; background: var(--surface); box-shadow: 0 10px 22px -16px rgb(0 0 0 / 0.5); text-align: center; }
+html[data-skin="monster"] .ob-place .ob-kicker { margin: 0; text-align: center; }
+html[data-skin="monster"] .ob-place .ob-tier { flex-direction: column; gap: 2px; margin: 4px 0 6px; }
+html[data-skin="monster"] .ob-place .ob-tier .emblem { width: 84px; height: 84px; }
+html[data-skin="monster"] .ob-place .ob-tier b { font-size: 20px; }
+html[data-skin="monster"] .ob-place .ob-number { font-size: 30px; line-height: 1.15; text-align: center; color: var(--accent-text); }
+html[data-skin="monster"] .ob-place .ob-under { margin: 0; text-align: center; }
+html[data-skin="monster"] .ob-place + .ob-under { margin: 0 0 14px; text-align: center; }
+html[data-skin="monster"] .ob-sign .button { height: 44px; }
+

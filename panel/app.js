@@ -1797,8 +1797,8 @@ function onboarding(overview) {
     // As in a ranked game's placement: the tier this month's usage would earn, then the place.
     const rank = board && mine > 0 && inTop ? above + 1 : null
     const tier = board?.thresholds && mine > 0 ? seasonTier(mine, rank, { ...board, participants: board.participants + 1 }) : null
-    body = '<p class="ob-kicker">' + t.obPlacement + '</p>' + (tier !== null ? '<div class="ob-tier">' + emblem(tier, 96) + '<b>' + tierName(tier) + '</b></div>' : '') +
-      '<div class="ob-number num">' + place + '</div><p class="ob-under">' + t.obThisMonth(tokens(mine)) + '</p>' +
+    body = '<div class="ob-place"><p class="ob-kicker">' + t.obPlacement + '</p>' + (tier !== null ? '<div class="ob-tier">' + emblem(tier, 96) + '<b>' + tierName(tier) + '</b></div>' : '') +
+      '<div class="ob-number num">' + place + '</div><p class="ob-under">' + t.obThisMonth(tokens(mine)) + '</p></div>' +
       '<p class="ob-under">' + t.obJoinBody + '</p><div class="ob-sign">' + buttons + '</div>' +
       '<div class="ob-end"><small>' + t.signInScope + '</small><button class="button ghost" data-action="ob-step" data-value="0">' + t.obLater + '</button></div>'
   }
