@@ -1426,6 +1426,7 @@ function menuBarGroup(overview) {
   const extras = line(t.menuBarResets, switchFor('resets', t.menuBarResets, settings.resets)) +
     line(t.menuBarToday, segmented('menubar-today', [['off', t.menuBarOff], ['cost', t.menuBarCost], ['tokens', t.menuBarTokens]], settings.today)) +
     line(t.menuBarRank, switchFor('rank', t.menuBarRank, settings.rank))
+    + setting('menubar-toggle', t.mbAppIcon, t.mbAppIconDetail, settings.appIcon, false, 'appIcon')
   // The preview follows the worker's update_status: with no limits at all the bar keeps today's usage and the rank.
   const size = MENU_BAR_LOGO[settings.logoSize]
   const shown = settings.order.map((id) => SERVICES.find(([known]) => known === id))
@@ -1443,7 +1444,9 @@ function menuBarGroup(overview) {
   else if (todayText[settings.today]) parts.push(todayText[settings.today])
   if (overview.weekRank && (overview.limits.length === 0 || settings.rank)) parts.push('#' + overview.weekRank)
   // The services' items sit left of the app's (set_tray_status in main.rs).
-  const preview = '<div class="menubar-preview">' + shown.join('') + '<span class="mb-item"><img src="logo.png" alt="">' + esc(parts.join(' · ')) + '</span></div>'
+  const appIcon = settings.appIcon || shown.length === 0 ? '<img src="logo.png" alt="">' : ''
+  const appItem = appIcon || parts.length ? '<span class="mb-item">' + appIcon + esc(parts.join(' · ')) + '</span>' : ''
+  const preview = '<div class="menubar-preview">' + shown.join('') + appItem + '</div>'
   const choose = (name, options) => segmented('menubar-choice', options.map(([value, label]) => [name + ':' + value, label]), name + ':' + settings[name])
   const look = line(t.mbLogoStyle, choose('logoStyle', [['color', t.mbColor], ['mono', t.mbMono]])) +
     line(t.mbLogoSize, choose('logoSize', [['small', t.mbSmall], ['medium', t.mbMedium], ['large', t.mbLarge]])) +

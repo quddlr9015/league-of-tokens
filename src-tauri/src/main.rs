@@ -147,11 +147,13 @@ pub struct TrayLimit {
     pub shown: bool,
 }
 
-/// How the subscriptions' items look: logos in colour or one colour, "small", "medium" or "large", and with a usage bar.
+/// How the subscriptions' items look: logos in colour or one colour, "small", "medium" or "large", and with a usage bar;
+/// and whether the app's own monster shows beside them (app_icon).
 pub struct TrayLook {
     pub color: bool,
     pub size: String,
     pub bar: bool,
+    pub app_icon: bool,
 }
 
 /// The services' logos, at twice their size in points for high-DPI screens: 12, 14 and 18 points.
@@ -239,12 +241,19 @@ fn tray_picture(item: &TrayLimit, look: &TrayLook) -> Option<(tauri::image::Imag
 pub fn set_tray_status(app: &AppHandle, text: &str, limits: &[TrayLimit], look: &TrayLook, tooltip: &str) {
     let Some(tray) = app.tray_by_id("main") else { return };
     if cfg!(target_os = "macos") {
-        // The app's own monster follows the logos' look: in colour, or a one-colour template macOS tints.
+        // The app's own monster follows the logos' look: in colour, or a one-colour template macOS tints. It can be left
+        // out while subscriptions show (each of them opens the window too); the app's item then shows only its text, or
+        // nothing when there is no text.
+        let monster_hidden = !look.app_icon && limits.iter().any(|item| item.shown);
         let monster = if look.color { &include_bytes!("../../app/tray@2x.png")[..] } else { &include_bytes!("../../app/tray-mono@2x.png")[..] };
-        if let Ok(picture) = tauri::image::Image::from_bytes(monster) {
+        if monster_hidden {
+            let _ = tray.set_icon(None);
+        } else if let Ok(picture) = tauri::image::Image::from_bytes(monster) {
             let _ = if look.color { tray.set_icon(Some(picture)) } else { tray.set_icon_templated(Some(picture)) };
         }
-        let _ = tray.set_title((!text.is_empty()).then(|| format!(" {text}")));
+        let title = (!text.is_empty()).then(|| if monster_hidden { text.to_string() } else { format!(" {text}") });
+        let _ = tray.set_visible(!monster_hidden || title.is_some());
+        let _ = tray.set_title(title);
         let order: Vec<String> = limits.iter().map(|item| item.service.clone()).collect();
         let shell = app.state::<Shell>();
         let reordered = {

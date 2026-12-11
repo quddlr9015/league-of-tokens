@@ -352,6 +352,7 @@ impl Worker {
             "resets": on("resets", true),
             "today": choice("today", &["off", "cost", "tokens"]),
             "rank": on("rank", false),
+            "appIcon": on("appIcon", true),
             "logoStyle": choice("logoStyle", &["color", "mono"]),
             "logoSize": choice("logoSize", &["medium", "small", "large"]),
             "display": choice("display", &["number", "bar", "icon"]),
@@ -787,6 +788,7 @@ impl Worker {
             color: settings["logoStyle"] != "mono",
             size: settings["logoSize"].as_str().unwrap_or("medium").to_string(),
             bar: settings["display"] == "bar",
+            app_icon: settings["appIcon"] != false,
         };
         crate::set_tray_status(&self.app, &text, &items, &look, &tooltip);
     }
