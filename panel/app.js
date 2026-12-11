@@ -625,7 +625,9 @@ function monsterStage(overview) {
   const eaten = tokens(overview.today.tokens)
   const say = full !== null && full >= 100 ? t.monsterFull(eaten)
     : t.monsterSays(eaten) + (full !== null ? '<small>' + t.bellyLeft(full) + '</small>' : '')
-  const stage = '<section class="monster-stage"><span class="monster-say">' + say + '</span>' + monsterPicture(partner) +
+  // Five rooms take turns, one a day (skins.css); the night room in dark.
+  const room = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000) % 5
+  const stage = '<section class="monster-stage room-' + room + '"><span class="monster-say">' + say + '</span>' + monsterPicture(partner) +
     '<button class="monster-name" data-action="tab" data-value="dex">' + esc(t.monsterNames[partner]) + '</button>' +
     '<small class="monster-role">' + t.partnerLabel + '</small></section>'
   const belly = full === null ? '' : '<section class="belly"><div class="belly-head"><b>' + t.bellyTitle + '</b><span class="num">' + full + '%</span></div>' +
@@ -1313,7 +1315,19 @@ function avatarPicker() {
     '<input type="file" accept="image/png,image/jpeg,image/webp" data-change="avatar-file" hidden></label>' +
     signInPicture +
     AVATAR_TEMPLATES.map((name) => '<button class="avatar-tile" data-action="avatar-template" data-value="' + name + '"><img src="avatars/' + name + '.jpg" alt=""></button>').join('') +
-    '</div><div class="muted small">' + t.avatarHint + '</div></div></div>'
+    '</div>' + monsterPictures() + '<div class="muted small">' + t.avatarHint + '</div></div></div>'
+}
+
+/** Backdrops for the monsters as profile pictures, one per monster, soft enough for its colour to stand out. */
+const MONSTER_BACKDROPS = ['#FFE3D3', '#FFE9C7', '#DDF3E6', '#E7E1FF', '#DCEFFF', '#FFF1C2', '#E6D9FF']
+
+/** The monsters met so far (the collection), as profile pictures; none until the first one is met. */
+function monsterPictures() {
+  const met = monsterDex(state.overview).map((share, index) => (share >= 1 ? index : null)).filter((index) => index !== null)
+  if (!met.length) return ''
+  return '<div class="avatar-group">' + t.avatarMonsters + '</div><div class="avatar-templates">' + met.map((index) =>
+    '<button class="avatar-tile monster-tile" style="background:' + MONSTER_BACKDROPS[index] + '" data-action="avatar-monster" data-value="' + index + '" title="' + esc(t.monsterNames[index]) + '">' +
+    '<img src="skins/monster/' + index + '.png" alt=""></button>').join('') + '</div>'
 }
 
 /** The account window over the Usage tab: the username, the sign-ins, and signing out or deleting the account. */
@@ -1949,6 +1963,25 @@ async function uploadAvatar(source) {
   await run('avatar.upload', { image })
 }
 
+/** A monster on its backdrop, square, as the profile picture. */
+async function uploadMonster(index) {
+  const image = new Image()
+  image.src = 'skins/monster/' + index + '.png'
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = AVATAR_SIZE
+  canvas.height = AVATAR_SIZE
+  const context = canvas.getContext('2d')
+  context.fillStyle = MONSTER_BACKDROPS[index]
+  context.fillRect(0, 0, AVATAR_SIZE, AVATAR_SIZE)
+  // The monster fills most of the square, sitting a little low like on a floor.
+  const scale = (AVATAR_SIZE * 0.84) / Math.max(image.width, image.height)
+  const width = image.width * scale
+  const height = image.height * scale
+  context.drawImage(image, (AVATAR_SIZE - width) / 2, AVATAR_SIZE - height - AVATAR_SIZE * 0.04, width, height)
+  await uploadAvatar(canvas)
+}
+
 async function uploadTemplate(name) {
   const image = new Image()
   image.src = 'avatars/' + name + '.jpg'
@@ -2342,6 +2375,11 @@ const ACTIONS = {
   'tier-table': () => { state.tierTable = true; render() },
   'open-settings': () => desktopApp?.openSettings(),
   'window-section': (value) => { state.windowSection = value; render() },
+  'avatar-monster': (index) => {
+    state.avatarPicker = false
+    render()
+    return uploadMonster(Number(index))
+  },
   'avatar-template': (name) => {
     state.avatarPicker = false
     render()

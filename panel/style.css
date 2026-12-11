@@ -829,3 +829,8 @@ html[data-skin^="whale"].dark:not([data-theme="light"]) .skin-pair-name, html[da
 .skill-place { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; background: var(--accent-soft); color: var(--accent-text); }
 .skills-note { margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted-fg); }
 .skill-row .meter { margin-top: 0; }
+
+/* Monsters met, as profile pictures (every skin). */
+.avatar-group { margin: 12px 0 6px; color: var(--muted-fg); font-size: 11.5px; font-weight: 800; }
+.monster-tile { display: grid; place-items: end center; overflow: hidden; }
+.avatar-tile.monster-tile img { width: 84% !important; height: 84% !important; object-fit: contain; }

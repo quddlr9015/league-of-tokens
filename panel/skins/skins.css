@@ -665,3 +665,10 @@ html[data-skin="monster"] .ob-place .ob-under { margin: 0; text-align: center; }
 html[data-skin="monster"] .ob-place + .ob-under { margin: 0 0 14px; text-align: center; }
 html[data-skin="monster"] .ob-sign .button { height: 44px; }
 
+
+/* Token Monster's room by day in light: a different colour each day of the week (the night room in dark). */
+html[data-skin="monster"]:not(.dark):not([data-theme="dark"]) main > section.monster-stage.room-1, html[data-skin="monster"][data-theme="light"] main > section.monster-stage.room-1 { background-image: url("monster/room-mint.jpg"); }
+html[data-skin="monster"]:not(.dark):not([data-theme="dark"]) main > section.monster-stage.room-2, html[data-skin="monster"][data-theme="light"] main > section.monster-stage.room-2 { background-image: url("monster/room-sky.jpg"); }
+html[data-skin="monster"]:not(.dark):not([data-theme="dark"]) main > section.monster-stage.room-3, html[data-skin="monster"][data-theme="light"] main > section.monster-stage.room-3 { background-image: url("monster/room-lemon.jpg"); }
+html[data-skin="monster"]:not(.dark):not([data-theme="dark"]) main > section.monster-stage.room-4, html[data-skin="monster"][data-theme="light"] main > section.monster-stage.room-4 { background-image: url("monster/room-lilac.jpg"); }
+
