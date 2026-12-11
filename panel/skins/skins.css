@@ -541,9 +541,6 @@ html[data-skin="monster"] .brand-logo.whale { width: 30px; height: 30px; object-
 
 
 /* Monster: your partner on Today, the collection (dex), the podium and the partners on the board. */
-.monster-say { position: relative; z-index: 1; margin-bottom: 4px; max-width: 86%; border-radius: 16px; padding: 7px 14px; background: var(--surface); color: var(--fg); font-size: 14px; font-weight: 800; text-align: center; box-shadow: 0 8px 18px -10px rgb(60 40 120 / 0.5); }
-.monster-say small { display: block; color: var(--muted-fg); font-size: 11.5px; font-weight: 600; }
-.monster-say::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--surface); border-bottom: 0; }
 .monster-name { margin-top: -10px; position: relative; border: 0; border-radius: 10px; padding: 2px 12px; background: var(--accent); color: var(--on-accent); font: 800 13px var(--ui); cursor: pointer; }
 .monster-role { margin-top: 3px; color: var(--muted-fg); font-size: 11px; }
 html[data-skin="monster"] main > section.belly { padding: 11px 14px; }
@@ -587,9 +584,8 @@ html[data-skin="monster"] .face .buddy { position: absolute; right: -12px; botto
 @media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink, .pod .pod-monster img.blink { animation: none; } }
 
 /* Monster's toy room: Today's partner on the rug, the top three on a felt podium, the collection on shelves. */
-html[data-skin="monster"] main > section.monster-stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 300px; padding: 0; overflow: hidden; background: var(--room) center 34% / cover; border-radius: 22px; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
-html[data-skin="monster"] .monster-stage .monster-say { position: absolute; top: 14px; }
-html[data-skin="monster"] .monster-stage .monster-me { height: 160px; margin-bottom: 36px; filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.3)); }
+html[data-skin="monster"] main > section.monster-stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: auto; aspect-ratio: 4 / 3; max-height: 340px; flex-shrink: 0; padding: 0; overflow: hidden; background: var(--room) center 58% / cover; border-radius: 22px; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
+html[data-skin="monster"] .monster-stage .monster-me { height: 60%; margin-bottom: 40px; filter: drop-shadow(0 10px 8px rgb(0 0 0 / 0.3)); }
 html[data-skin="monster"] .monster-stage .monster-name { position: absolute; bottom: 14px; margin: 0; }
 html[data-skin="monster"] .monster-stage .monster-role { display: none; }
 html[data-skin="monster"] main > section.podium { position: relative; display: block; padding: 0; overflow: hidden; aspect-ratio: 760 / 591; background: var(--podium) center / cover; border-radius: 22px; box-shadow: 0 10px 20px -14px rgb(0 0 0 / 0.5); }
@@ -678,22 +674,14 @@ html[data-skin="monster"][data-room="lilac"] { --page:#1E1529; --surface:#2B1F3A
 html[data-skin="monster"][data-room="lilac"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="lilac"][data-theme="light"] { --page:#F3EAFB; --card:#FAF5FE; --border:#E5D6F2; --edge:#EFE3F8; --track:#EBDFF6; --fg:#35263F; --fg-2:#604E6D; --muted-fg:#8F7E9C; --accent:#B05FD8; --accent-hover:#A04FCB; --accent-text:#9440BF; --accent-soft:rgb(176 95 216 / 0.13); --mine:#F0DEFA; --cubby:#EFE3F8; --room:url("monster/room-lilac.jpg"); --podium:url("monster/podium-lilac.jpg"); }
 
 
-/* Token Monster's Today in one screen: a shorter room, today's card with the tummy as one line, a tighter streak and limits. */
-html[data-skin="monster"] main > section.monster-stage { height: 176px; }
-html[data-skin="monster"] .monster-stage .monster-me { height: 104px; margin-bottom: 28px; }
-html[data-skin="monster"] .monster-stage .monster-say { top: 10px; padding: 5px 12px; font-size: 13px; }
-html[data-skin="monster"] .monster-stage .monster-name { bottom: 10px; }
 html[data-skin="monster"] .today-hero { padding: 10px 14px; row-gap: 0; }
 html[data-skin="monster"] .today-hero .big { font-size: 34px; }
 html[data-skin="monster"] .today-side .num:not(.muted) { font-size: 17px; }
 html[data-skin="monster"] .today-hero .belly { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); font-size: 12px; color: var(--fg-2); }
 html[data-skin="monster"] .today-hero .belly .belly-bar { height: 8px; margin: 0; }
 html[data-skin="monster"] .today-hero .belly b { color: var(--accent-text); font-size: 14px; }
-html[data-skin="monster"] .streak-card { gap: 6px; padding-top: 9px; padding-bottom: 9px; }
-html[data-skin="monster"] .streak-count { font-size: 22px; }
-html[data-skin="monster"] .streak-text { flex-direction: row; align-items: baseline; gap: 6px; }
-html[data-skin="monster"] .streak-day { flex-direction: row; gap: 3px; font-size: 10px; }
-html[data-skin="monster"] .streak-day i { height: 6px; }
+html[data-skin="monster"] .monster-streak-note { display: flex; align-items: center; gap: 4px; grid-column: 1 / -1; margin-top: 5px; color: var(--fg-2); font-size: 12px; line-height: 1.4; }
+html[data-skin="monster"] .monster-streak-note svg { flex: none; color: var(--accent-text); }
 html[data-skin="monster"] .limits-card { padding-top: 9px; padding-bottom: 9px; }
 html[data-skin="monster"] .limits-card .limit + .limit { margin-top: 4px; padding-top: 4px; }
 html[data-skin="monster"] .limit-bar b { font-size: 12.5px; }

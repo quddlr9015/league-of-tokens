@@ -110,6 +110,7 @@ const wantedAvatars = new Set()
 const loading = new Set()
 
 const ICONS = {
+  flame: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 2c1 5-2 6-1 9 2-1 3-3 3-5 4 3 6 7 5 11a8.3 8.3 0 0 1-16-1c-.4-3.3 1.2-6.1 4-9 0 2 .4 3 1.3 4C9 7 12 5 13 2Zm0 11c-.3 2-3.5 3-3.5 5a2.6 2.6 0 0 0 5.2 0c0-1.7-1.2-2.6-1.7-5Z"/>',
   sliders: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
   menubar: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>',
   palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>',
@@ -581,10 +582,10 @@ function todayTab(overview) {
     '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + money(overview.week.cost) + '</span><span class="num muted">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span></div></section>'
   // The whale skins show today as the sea your creature swims in.
   if (whale()) return (overview.account ? '' : signInCard(overview)) + seaToday(overview)
-  const top = monster() ? monsterToday(overview, hero) : hero
-  if (!overview.account) return signInCard(overview) + top + streakCard(overview) + limitsCard(overview) + tierCard(overview)
+  const top = monster() ? monsterToday(overview, hero) : hero + streakCard(overview)
+  if (!overview.account) return signInCard(overview) + top + limitsCard(overview) + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
-  return profileHeader(overview) + error + top + streakCard(overview) + limitsCard(overview)
+  return profileHeader(overview) + error + top + limitsCard(overview)
 }
 
 /** The monsters you have met, in the order of skins/monster/<n>.png, and how far you are toward each (1 is met). */
@@ -616,25 +617,18 @@ const monsterPicture = (index, className = 'monster-me') => '<span class="' + cl
 /** Monster's today: the room with your partner, then today's card with the tummy in it. */
 function monsterToday(overview, hero) {
   const { stage, belly } = monsterStage(overview)
-  return stage + hero.replace(/<\/section>$/, belly + '</section>')
+  return stage + hero.replace(/<\/section>$/, belly + monsterStreak(overview.activity) + '</section>')
 }
 
-/**
- * Monster's today: your partner, big, says how much it ate today and how full it is, against your daily average
- * (the days with usage among the last 30, today left out); the tummy gauge below shows the same.
- */
+/** Show the partner in its room and compare today's tokens with the average of prior active days. */
 function monsterStage(overview) {
   const partner = myPartner(overview)
   const past = overview.recent.slice(0, -1).map((day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)).filter((amount) => amount > 0)
   const average = past.length ? past.reduce((sum, amount) => sum + amount, 0) / past.length : 0
   const full = average ? Math.round((overview.today.tokens / average) * 100) : null
-  const eaten = tokens(overview.today.tokens)
-  const say = full !== null && full >= 100 ? t.monsterFull(eaten)
-    : t.monsterSays(eaten) + (full !== null ? '<small>' + t.bellyLeft(full) + '</small>' : '')
-  const stage = '<section class="monster-stage"><span class="monster-say">' + say + '</span>' + monsterPicture(partner) +
+  const stage = '<section class="monster-stage">' + monsterPicture(partner) +
     '<button class="monster-name" data-action="tab" data-value="dex">' + esc(t.monsterNames[partner]) + '</button>' +
     '<small class="monster-role">' + t.partnerLabel + '</small></section>'
-  // The tummy is one line in today's card (todayTab), so the Today tab fits without scrolling.
   const belly = full === null ? '' : '<div class="belly" title="' + esc(t.bellyNote(tokens(average))) + '"><span>' + t.bellyTitle + '</span>' +
     '<div class="belly-bar"><i style="width:' + Math.min(100, full) + '%"></i></div><b class="num">' + full + '%</b></div>'
   return { stage, belly }
@@ -724,6 +718,23 @@ function activityTab(overview) {
   // The whale skins keep a dive log.
   if (whale()) return seaActivity(overview)
   return (state.prefs.skin === 'pace' ? recordsCard(overview) : '') + chartCard(overview) + modelsCard(overview, 5) + skillsCard(overview)
+}
+
+/** Use the worker's reporting day so the date range matches the counted run at midnight. */
+function monsterStreak(activity) {
+  if (!activity || activity.streak < 1) return ''
+  const current = activity.week.filter(day => !day.future).at(-1)
+  if (!current) return ''
+  const logged = current.tokens > 0
+  const end = Date.parse(current.day + 'T00:00:00Z') - (logged ? 0 : DAY_MS)
+  const start = end - (activity.streak - 1) * DAY_MS
+  const date = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'UTC',
+    ...(new Date(start).getUTCFullYear() !== new Date(end).getUTCFullYear() ? { year: 'numeric' } : {}) })
+  const range = date.formatRange(start, end)
+  const detail = [logged ? t.streakLogged : t.streakPending, range, t.streakBest(count(activity.longestStreak))].join(' · ')
+  const gap = /^(ko|ja|zh)/.test(language) ? '' : ' '
+  return '<div class="monster-streak-note" title="' + esc(detail) + '">' +
+    icon('flame', 15) + count(activity.streak) + gap + t.streakDays(activity.streak) + '</div>'
 }
 
 /**
