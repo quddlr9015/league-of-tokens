@@ -677,3 +677,27 @@ html[data-skin="monster"][data-room="lemon"]:not(.dark):not([data-theme="dark"])
 html[data-skin="monster"][data-room="lilac"] { --page:#1E1529; --surface:#2B1F3A; --card:#332545; --border:#45325B; --edge:#3B2B50; --track:#432F59; --fg:#F3E9FA; --fg-2:#D2C0E0; --muted-fg:#A994BC; --accent:#D79BFF; --accent-hover:#CC86FF; --accent-text:#E3B6FF; --accent-soft:rgb(215 155 255 / 0.16); --on-accent:#241631; --mine:#4A2F60; --cubby:#241A31; --room:url("monster/room-night-lilac.jpg"); --podium:url("monster/podium-night-lilac.jpg"); }
 html[data-skin="monster"][data-room="lilac"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-room="lilac"][data-theme="light"] { --page:#F3EAFB; --card:#FAF5FE; --border:#E5D6F2; --edge:#EFE3F8; --track:#EBDFF6; --fg:#35263F; --fg-2:#604E6D; --muted-fg:#8F7E9C; --accent:#B05FD8; --accent-hover:#A04FCB; --accent-text:#9440BF; --accent-soft:rgb(176 95 216 / 0.13); --mine:#F0DEFA; --cubby:#EFE3F8; --room:url("monster/room-lilac.jpg"); --podium:url("monster/podium-lilac.jpg"); }
 
+
+/* Token Monster's Today in one screen: a shorter room, today's card with the tummy as one line, a tighter streak and limits. */
+html[data-skin="monster"] main > section.monster-stage { height: 176px; }
+html[data-skin="monster"] .monster-stage .monster-me { height: 104px; margin-bottom: 28px; }
+html[data-skin="monster"] .monster-stage .monster-say { top: 10px; padding: 5px 12px; font-size: 13px; }
+html[data-skin="monster"] .monster-stage .monster-name { bottom: 10px; }
+html[data-skin="monster"] .today-hero { padding: 10px 14px; row-gap: 0; }
+html[data-skin="monster"] .today-hero .big { font-size: 34px; }
+html[data-skin="monster"] .today-side .num:not(.muted) { font-size: 17px; }
+html[data-skin="monster"] .today-hero .belly { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); font-size: 12px; color: var(--fg-2); }
+html[data-skin="monster"] .today-hero .belly .belly-bar { height: 8px; margin: 0; }
+html[data-skin="monster"] .today-hero .belly b { color: var(--accent-text); font-size: 14px; }
+html[data-skin="monster"] .streak-card { gap: 6px; padding-top: 9px; padding-bottom: 9px; }
+html[data-skin="monster"] .streak-count { font-size: 22px; }
+html[data-skin="monster"] .streak-text { flex-direction: row; align-items: baseline; gap: 6px; }
+html[data-skin="monster"] .streak-day { flex-direction: row; gap: 3px; font-size: 10px; }
+html[data-skin="monster"] .streak-day i { height: 6px; }
+html[data-skin="monster"] .limits-card { padding-top: 9px; padding-bottom: 9px; }
+html[data-skin="monster"] .limits-card .limit + .limit { margin-top: 4px; padding-top: 4px; }
+html[data-skin="monster"] .limit-bar b { font-size: 12.5px; }
+html[data-skin="monster"] main > section + section { margin-top: 8px; }
+
+html[data-skin="monster"] main > section.profile { padding-top: 10px; padding-bottom: 10px; }
+html[data-skin="monster"] .profile .progress { margin-top: 6px; }

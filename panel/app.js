@@ -581,7 +581,7 @@ function todayTab(overview) {
     '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + money(overview.week.cost) + '</span><span class="num muted">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span></div></section>'
   // The whale skins show today as the sea your creature swims in.
   if (whale()) return (overview.account ? '' : signInCard(overview)) + seaToday(overview)
-  const top = monster() ? monsterStage(overview) + hero : hero
+  const top = monster() ? monsterToday(overview, hero) : hero
   if (!overview.account) return signInCard(overview) + top + streakCard(overview) + limitsCard(overview) + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
   return profileHeader(overview) + error + top + streakCard(overview) + limitsCard(overview)
@@ -613,6 +613,12 @@ function myPartner(overview) {
 const monsterPicture = (index, className = 'monster-me') => '<span class="' + className + '"><img src="skins/monster/' + index + '.png" alt="">' +
   '<img class="blink" src="skins/monster/' + index + '-blink.png" alt=""></span>'
 
+/** Monster's today: the room with your partner, then today's card with the tummy in it. */
+function monsterToday(overview, hero) {
+  const { stage, belly } = monsterStage(overview)
+  return stage + hero.replace(/<\/section>$/, belly + '</section>')
+}
+
 /**
  * Monster's today: your partner, big, says how much it ate today and how full it is, against your daily average
  * (the days with usage among the last 30, today left out); the tummy gauge below shows the same.
@@ -628,9 +634,10 @@ function monsterStage(overview) {
   const stage = '<section class="monster-stage"><span class="monster-say">' + say + '</span>' + monsterPicture(partner) +
     '<button class="monster-name" data-action="tab" data-value="dex">' + esc(t.monsterNames[partner]) + '</button>' +
     '<small class="monster-role">' + t.partnerLabel + '</small></section>'
-  const belly = full === null ? '' : '<section class="belly"><div class="belly-head"><b>' + t.bellyTitle + '</b><span class="num">' + full + '%</span></div>' +
-    '<div class="belly-bar"><i style="width:' + Math.min(100, full) + '%"></i></div><small>' + t.bellyNote(tokens(average)) + '</small></section>'
-  return stage + belly
+  // The tummy is one line in today's card (todayTab), so the Today tab fits without scrolling.
+  const belly = full === null ? '' : '<div class="belly" title="' + esc(t.bellyNote(tokens(average))) + '"><span>' + t.bellyTitle + '</span>' +
+    '<div class="belly-bar"><i style="width:' + Math.min(100, full) + '%"></i></div><b class="num">' + full + '%</b></div>'
+  return { stage, belly }
 }
 
 /** Monster's collection: the seven monsters, the ones not met yet as shadows with how to meet them; a tap picks a partner. */
