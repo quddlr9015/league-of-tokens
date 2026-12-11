@@ -42,8 +42,6 @@ const REOPEN_GUARD: Duration = Duration::from_millis(300);
 struct Shell {
     /// The menu bar text; Linux trays show no tooltip, so it heads the tray menu there.
     tray_text: Mutex<Option<String>>,
-    /// The order the subscriptions' items were last shown in, left to right (macOS).
-    limit_order: Mutex<Vec<String>>,
     hidden_at: Mutex<Option<Instant>>,
     update: Mutex<Updates>,
     /// Set while the folder picker is open, so the window it takes focus from stays open.
@@ -234,10 +232,27 @@ fn tray_picture(item: &TrayLimit, look: &TrayLook) -> Option<(tauri::image::Imag
     Some((tauri::image::Image::new_owned(canvas, canvas_width, TRAY_PIXELS), template))
 }
 
+/// Shows or folds a menu bar item without taking it out. Hiding an item takes it out of the menu bar and showing it
+/// puts it back leftmost, where another app's item that came meanwhile could sit between the app's items; a folded
+/// item keeps its place, so the app's items stay side by side.
+#[cfg(target_os = "macos")]
+fn fold_tray_item(tray: &tauri::tray::TrayIcon, shown: bool) {
+    let _ = tray.with_inner_tray_icon(move |inner| {
+        if let Some(item) = inner.ns_status_item() {
+            // -1 is NSVariableStatusItemLength: as wide as the item's picture and text.
+            item.setLength(if shown { -1.0 } else { 0.0 });
+        }
+    });
+}
+#[cfg(not(target_os = "macos"))]
+fn fold_tray_item(tray: &tauri::tray::TrayIcon, shown: bool) {
+    let _ = tray.set_visible(shown);
+}
+
 /// The worker's status becomes the menu bar text (macOS), the tray tooltip, and the first tray menu line (Linux).
-/// On macOS each subscription has its own item (see create_tray), its picture redrawn for each status (tray_picture).
-/// macOS puts an item that shows again leftmost, so they are shown last to first, which keeps them in order, left of
-/// the app's own item; when the order changes, all are hidden first and shown again.
+/// On macOS the subscriptions show in places made beside the app's item at start (create_tray), the first leftmost,
+/// each showing the subscription in that place of the order, its picture redrawn for each status (tray_picture);
+/// a place with nothing to show is folded (fold_tray_item).
 pub fn set_tray_status(app: &AppHandle, text: &str, limits: &[TrayLimit], look: &TrayLook, tooltip: &str) {
     let Some(tray) = app.tray_by_id("main") else { return };
     if cfg!(target_os = "macos") {
@@ -252,29 +267,19 @@ pub fn set_tray_status(app: &AppHandle, text: &str, limits: &[TrayLimit], look: 
             let _ = if look.color { tray.set_icon(Some(picture)) } else { tray.set_icon_templated(Some(picture)) };
         }
         let title = (!text.is_empty()).then(|| if monster_hidden { text.to_string() } else { format!(" {text}") });
-        let _ = tray.set_visible(!monster_hidden || title.is_some());
+        fold_tray_item(&tray, !monster_hidden || title.is_some());
         let _ = tray.set_title(title);
-        let order: Vec<String> = limits.iter().map(|item| item.service.clone()).collect();
-        let shell = app.state::<Shell>();
-        let reordered = {
-            let mut shown_order = locked(&shell.limit_order);
-            let changed = *shown_order != order;
-            *shown_order = order;
-            changed
-        };
-        for item in limits.iter().rev() {
-            let Some(tray_item) = app.tray_by_id(&format!("limit-{}", item.service)) else { continue };
-            if reordered {
-                let _ = tray_item.set_visible(false);
-            }
-        }
-        for item in limits.iter().rev() {
-            let Some(tray_item) = app.tray_by_id(&format!("limit-{}", item.service)) else { continue };
+        for place in 0..limits::SERVICES.len() {
+            let Some(tray_item) = app.tray_by_id(&format!("limit-{place}")) else { continue };
+            let Some(item) = limits.get(place) else {
+                fold_tray_item(&tray_item, false);
+                continue;
+            };
             if let Some((picture, template)) = tray_picture(item, look) {
                 let _ = if template { tray_item.set_icon_templated(Some(picture)) } else { tray_item.set_icon(Some(picture)) };
             }
             let _ = tray_item.set_title(item.title.as_ref().map(|title| format!(" {title}")));
-            let _ = tray_item.set_visible(item.shown);
+            fold_tray_item(&tray_item, item.shown);
             let _ = tray_item.set_tooltip(Some(tooltip));
         }
     }
@@ -374,7 +379,10 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     // The app's monster in colour, at twice the menu bar's size for high-DPI screens; on macOS set_tray_status switches
     // it to the one-colour template when the logos are one colour.
     let icon = tauri::image::Image::from_bytes(include_bytes!("../../app/tray@2x.png"))?;
+    // macOS remembers where each menu bar item was by its name; the app's items take new names, so places remembered
+    // from when another app's item came between them are not used again.
     TrayIconBuilder::with_id("main")
+        .autosave_name("token-monster-app")
         .icon(icon)
         .tooltip("Token Monster")
         .menu(&tray_menu(app)?)
@@ -387,12 +395,14 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    // On macOS each service's subscription limit has its own menu bar item with the service's logo, hidden until there
-    // is something to show (set_tray_status).
+    // On macOS the subscriptions' limits have places of their own left of the app's item, made together now so they sit
+    // side by side, and folded until there is something to show (set_tray_status). macOS puts a new item leftmost, so
+    // the last place is made first and the first place ends up leftmost.
     if cfg!(target_os = "macos") {
-        for service in limits::SERVICES {
+        for (place, service) in limits::SERVICES.iter().enumerate().rev() {
             // Its picture comes with the first status (set_tray_status).
-            let item = TrayIconBuilder::with_id(format!("limit-{service}"))
+            let item = TrayIconBuilder::with_id(format!("limit-{place}"))
+                .autosave_name(format!("token-monster-limit-{place}"))
                 .icon(tauri::image::Image::from_bytes(tray_logo(service, false, "medium"))?)
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
@@ -400,7 +410,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                     }
                 })
                 .build(app)?;
-            item.set_visible(false)?;
+            fold_tray_item(&item, false);
         }
     }
     Ok(())
@@ -705,6 +715,7 @@ fn main() {
             let storage = store::Store::new(store::data_dir().join("storage.json"));
             let worker = Worker::new(handle.clone(), storage, store::Secrets::new());
             worker.settle_logo_style(new_install);
+            worker.settle_monster_defaults();
             app.manage(worker.clone());
             #[cfg(windows)]
             carry_over_login_item(&handle);

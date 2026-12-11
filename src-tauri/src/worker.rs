@@ -37,6 +37,8 @@ const LANGUAGE_KEY: &str = "language";
 const ADDED_FOLDERS_KEY: &str = "log-folders";
 /// What the menu bar shows (macOS): each service's limit, the time to its reset, today's usage and this week's rank.
 const MENU_BAR_KEY: &str = "menu-bar";
+/// Set once Token Monster's look was given to everyone from before it (settle_monster_defaults).
+const MONSTER_DEFAULTS_KEY: &str = "monster-defaults-set";
 /// Per service, the limit window and level (80 or 95) last told about.
 const LIMIT_ALERTS_KEY: &str = "limit-alerts";
 /// The subscription limits last shown, kept so that a service that does not answer just after a start (Anthropic's usage
@@ -327,6 +329,26 @@ impl Worker {
     fn save_added_folders(&self, folders: &[PathBuf]) {
         let list: Vec<String> = folders.iter().map(|folder| folder.to_string_lossy().into_owned()).collect();
         self.storage.set(ADDED_FOLDERS_KEY, json!(list));
+    }
+
+    /// Token Monster's look, given once to everyone from before it: the Token Monster skin, and the menu bar's logos (and
+    /// the monster) in one colour, which macOS tints like the menu bar's other icons. Someone who picks another skin or
+    /// colour logos afterwards keeps that.
+    pub fn settle_monster_defaults(&self) {
+        if !self.storage.get(MONSTER_DEFAULTS_KEY).is_null() {
+            return;
+        }
+        let mut menu_bar = self.storage.get(MENU_BAR_KEY);
+        if menu_bar.is_object() {
+            menu_bar["logoStyle"] = json!("mono");
+            self.storage.set(MENU_BAR_KEY, menu_bar);
+        }
+        let mut prefs = self.storage.get(crate::PREFS_KEY);
+        if prefs.is_object() {
+            prefs["skin"] = json!("monster");
+            self.storage.set(crate::PREFS_KEY, prefs);
+        }
+        self.storage.set(MONSTER_DEFAULTS_KEY, true.into());
     }
 
     /// Scans again behind the reply, so a changed list of folders shows up once its logs are read.
