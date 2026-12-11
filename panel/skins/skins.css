@@ -539,6 +539,12 @@ html[data-skin="monster"] .tab[aria-selected="true"] { color: var(--accent-text)
 html[data-skin="monster"] .profile .avatar, html[data-skin="monster"] .trow .avatar { border-radius: 12px; }
 html[data-skin="monster"] .brand-logo.whale { width: 30px; height: 30px; object-fit: contain; border-radius: 0; background: none; }
 html[data-skin="monster"] main > section.monster-stage { position: relative; display: grid; place-items: end center; height: 180px; padding: 0; overflow: hidden; background: radial-gradient(60% 60% at 50% 78%, rgb(255 255 255 / 0.5), transparent 70%); box-shadow: none; }
-.monster-me { height: 160px; width: auto; object-fit: contain; filter: drop-shadow(0 12px 12px rgb(60 40 120 / 0.3)); }
+.monster-me { position: relative; height: 160px; transform-origin: 50% 100%; animation: monster-breathe 3.2s ease-in-out infinite; filter: drop-shadow(0 12px 12px rgb(60 40 120 / 0.3)); }
+.monster-me img { display: block; height: 100%; width: auto; }
+.monster-me img.blink { position: absolute; inset: 0; opacity: 0; animation: monster-blink 4.6s steps(1) infinite; }
+@keyframes monster-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.025, 0.975) translateY(1px); } }
+/* Shut for about a tenth of a second, twice close together now and then. */
+@keyframes monster-blink { 0%, 60% { opacity: 0; } 61%, 63% { opacity: 1; } 64%, 67% { opacity: 0; } 68%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink { animation: none; } }
 .monster-say { position: absolute; right: 12px; top: 14px; max-width: 46%; border-radius: 14px 14px 14px 4px; padding: 6px 11px; background: var(--surface); color: var(--fg); font-size: 12.5px; font-weight: 700; box-shadow: 0 6px 14px -8px rgb(60 40 120 / 0.5); }
 

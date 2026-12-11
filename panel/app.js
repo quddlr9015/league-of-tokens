@@ -585,10 +585,14 @@ function todayTab(overview) {
   return profileHeader(overview) + error + top + streakCard(overview) + limitsCard(overview)
 }
 
-/** Monster's today: one of the seven monsters, a different one each day, says how much you fed it today. */
+/**
+ * Monster's today: one of the seven monsters, a different one each day, says how much you fed it today. It breathes, and
+ * blinks by showing its closed-eye picture (skins/monster/<n>-blink.png) laid over it for a moment (skins.css).
+ */
 function monsterStage(overview) {
   const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000)
-  return '<section class="monster-stage"><img class="monster-me" src="skins/monster/' + (day % 7) + '.png" alt="">' +
+  const picture = 'skins/monster/' + (day % 7)
+  return '<section class="monster-stage"><span class="monster-me"><img src="' + picture + '.png" alt=""><img class="blink" src="' + picture + '-blink.png" alt=""></span>' +
     '<span class="monster-say">' + t.monsterSays(tokens(overview.today.tokens)) + '</span></section>'
 }
 
