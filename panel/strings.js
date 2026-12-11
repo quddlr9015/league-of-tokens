@@ -209,7 +209,7 @@ const en = {
     not_log_folder: 'That folder has no Claude Code (projects) or Codex (sessions) logs.',
     folder_known: 'Those logs are read already.'
   },
-  updateAvailable: (version) => 'League of Tokens ' + version + ' is out',
+  updateAvailable: (version) => 'Token Monster ' + version + ' is out',
   updateReady: (version) => 'Version ' + version + ' is ready to install',
   updateRequired: 'This update fixes a problem. Please update now.',
   updatePluginHint: 'Open its page, choose Open in Orca, then Update.',

@@ -280,7 +280,7 @@ function brand() {
   if (whale()) return '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand
   if (monster()) return '<img class="brand-logo" src="logo.png" alt="">Token Monster'
   if (pace()) return '<span class="brand-pace">Pace<i>.</i></span>'
-  return '<img class="brand-logo" src="logo.png" alt="">League of Tokens'
+  return '<img class="brand-logo" src="logo.png" alt="">Token Monster'
 }
 
 function emblem(tier, size, className = '') {

@@ -104,7 +104,7 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
     // The popup goes away first, as it would on losing focus to the new window.
     hide_popup(&app);
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html?window=settings".into()))
-        .title("League of Tokens")
+        .title("Token Monster")
         .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
         .min_inner_size(720.0, 520.0)
         .center()
@@ -289,7 +289,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.append(&MenuItem::with_id(app, "update", format!("Restart to update to {}", update.version), true, None::<&str>)?)?;
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
-    menu.append(&MenuItem::with_id(app, "open", "Open League of Tokens", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "open", "Open Token Monster", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "refresh", "Refresh usage", true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "reset-size", "Reset window size", true, None::<&str>)?)?;
@@ -367,7 +367,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let icon = tauri::image::Image::from_bytes(include_bytes!("../../app/tray@2x.png"))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
-        .tooltip("League of Tokens")
+        .tooltip("Token Monster")
         .menu(&tray_menu(app)?)
         // Most Linux trays (AppIndicator) send no clicks and open the menu instead; elsewhere a click opens the window.
         .show_menu_on_left_click(cfg!(target_os = "linux"))
@@ -405,7 +405,7 @@ fn create_popup(app: &AppHandle) -> tauri::Result<()> {
         _ => (WINDOW_WIDTH, WINDOW_HEIGHT),
     };
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("League of Tokens")
+        .title("Token Monster")
         .inner_size(width, height)
         .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
         .max_inner_size(MAX_WIDTH, 10_000.0)
@@ -605,7 +605,7 @@ fn check_for_update(app: &AppHandle) {
     let _ = app
         .notification()
         .builder()
-        .title(format!("League of Tokens {version} is ready"))
+        .title(format!("Token Monster {version} is ready"))
         .body("It installs when you quit. To install it now, choose Restart now in the window or Restart to update in the tray menu.")
         .show();
     install_if_forced(app);
