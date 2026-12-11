@@ -654,9 +654,10 @@ function monsterPodium(entries) {
   const top = [2, 1, 3].map((place) => entries.find((entry) => entry.rank === place)).filter(Boolean)
   if (top.length < 3) return ''
   const stand = top.map((entry) => '<div class="pod p' + entry.rank + '"' + playerAction(entry) + '>' + monsterPicture(partnerOfEntry(entry) ?? 0, 'pod-monster') + '</div>').join('')
-  const names = top.map((entry) => '<div' + playerAction(entry) + '><span class="who-line">' + avatar(entry.login, 20, pictureOf(entry)) + '<b>' + esc(entry.login) + '</b></span>' +
+  const names = top.map((entry) => '<div' + playerAction(entry) + '><span class="who-line">' + avatar(entry.login, 16, pictureOf(entry)) + '<b>' + esc(entry.login) + '</b></span>' +
     '<span class="num">' + tokens(entry.tokens) + '</span></div>').join('')
-  return '<section class="podium">' + stand + '</section><section class="podium-names">' + names + '</section>'
+  // Each name stands on the floor under its own step, so a monster and its owner read together.
+  return '<section class="podium">' + stand + '<div class="podium-names">' + names + '</div></section>'
 }
 
 

@@ -599,8 +599,6 @@ html[data-skin="monster"] .podium .pod.p2 { left: 23%; top: 55%; }
 html[data-skin="monster"] .podium .pod.p3 { left: 76%; top: 60%; }
 html[data-skin="monster"] .podium .pod .pod-monster { height: 86px; }
 html[data-skin="monster"] .podium .pod.p1 .pod-monster { height: 108px; }
-html[data-skin="monster"] main > section.podium-names { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px 4px 2px; background: none; box-shadow: none; }
-.podium-names > div { display: flex; flex-direction: column; align-items: center; min-width: 0; cursor: pointer; }
 .podium-names .who-line { display: flex; align-items: center; gap: 5px; max-width: 100%; }
 .podium-names .avatar { border-radius: 7px; flex: none; }
 .podium-names b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
@@ -616,3 +614,12 @@ html[data-skin="monster"] .mon em { top: -7px; left: 50%; transform: translateX(
 .pod .pod-monster img.blink { position: absolute; inset: 0; opacity: 0; animation: monster-blink 5.3s steps(1) infinite; }
 .pod.p2 .pod-monster img.blink { animation-delay: 1.7s; }
 .pod.p3 .pod-monster img.blink { animation-delay: 3.1s; }
+
+.podium .podium-names { position: absolute; left: 0; right: 0; bottom: 6%; height: 0; }
+.podium .podium-names > div { position: absolute; top: 0; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; width: 28%; padding: 3px 6px 2px; border-radius: 10px; background: var(--surface); box-shadow: 0 6px 12px -8px rgb(0 0 0 / 0.5); cursor: pointer; }
+.podium .podium-names .who-line { gap: 4px; }
+.podium .podium-names b { font-size: 11px; }
+.podium .podium-names .num { font-size: 13px; line-height: 1.1; }
+.podium .podium-names > div:nth-child(1) { left: 20%; }
+.podium .podium-names > div:nth-child(2) { left: 49%; }
+.podium .podium-names > div:nth-child(3) { left: 79%; }
