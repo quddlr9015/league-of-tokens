@@ -69,7 +69,8 @@ const state = {
     /** 'system' follows Orca's or the system's appearance; 'light' and 'dark' keep that one. */
     theme: 'system',
     /** The look: 'classic' (style.css as it was) or one of the new skins (skins/skins.css). */
-    skin: 'classic',
+    /** New people start on Token Monster; saved preferences keep the skin people picked. */
+    skin: 'monster',
     /** Skills left out of the skills card, by name. */
     hiddenSkills: [],
     /** The daily chart: the last 7 or 30 days, in 'tokens' or 'cost'. */
@@ -273,7 +274,7 @@ const tierName = (tier) => (whale() ? t.whaleLevels : pace() ? t.paceLevels : t.
 
 /** A tier's emblem; null draws the unranked one. */
 /** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
-const SKINS = [['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Ocean'], ['monster', 'Monster']]
+const SKINS = [['monster', 'Token Monster'], ['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Ocean']]
 const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '/' + id + '.png' : 'skins/' + folder + '/' + id + '.svg')
 /** The name and mark at the top of the panel and the settings window, in the skin shown. */
 function brand() {
@@ -1769,7 +1770,9 @@ function onboarding(overview) {
     const names = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini CLI' }
     const tools = [...new Set(overview.folders.filter((folder) => folder.files > 0).map((folder) => names[folder.tool] ?? folder.tool))]
     const top = overview.topModels[0]
-    body = '<p class="ob-kicker">' + (tools.length ? t.obUsedWith(tools.map(esc).join(' · ')) : t.obLooking) + '</p>' +
+    // In Token Monster a monster says hello first.
+    const hello = monster() ? '<div class="ob-hello"><img src="skins/monster/3.png" alt=""><span>' + t.obHello + '</span></div>' : ''
+    body = hello + '<p class="ob-kicker">' + (tools.length ? t.obUsedWith(tools.map(esc).join(' · ')) : t.obLooking) + '</p>' +
       '<div class="ob-number num">' + tokens(overview.last30.tokens) + '</div>' +
       '<p class="ob-under">' + t.obLast30(money(overview.last30.cost)) + (reading ? '<span class="ob-live">' + t.obCounting + '</span>' : '') + '</p>' +
       (top ? '<div class="ob-fact"><span>' + t.obMostUsed + '</span><b>' + esc(top.model) + '</b></div>' : '') +
@@ -2516,7 +2519,8 @@ if (state.prefs.scope === 'countries') state.prefs.scope = 'people'
 state.prefs.country = 'all'
 // Ocean Doodle was taken out; its people go on to Ocean, the same creatures. Ember and Signal, tried before, go on to Pace.
 if (state.prefs.skin === 'whale-doodle') state.prefs.skin = 'whale-sticker'
-if (!SKINS.some(([id]) => id === state.prefs.skin)) state.prefs.skin = 'pace'
+// Preferences saved before skins (or with one taken out) open on Token Monster.
+if (!SKINS.some(([id]) => id === state.prefs.skin)) state.prefs.skin = 'monster'
 seenPlaces = (await orca.storage.get(SEEN_KEY).catch(() => null)) ?? {}
 applyTheme()
 applyLanguage()

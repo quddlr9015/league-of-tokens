@@ -626,3 +626,30 @@ html[data-skin="monster"] .mon em { top: -7px; left: 50%; transform: translateX(
 /* Monster's felt tier patches keep their shape (the higher ones have ribbons). */
 html[data-skin="monster"] .emblem { object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.2)); }
 html[data-skin="monster"] .trow .emblem, html[data-skin="monster"] .tier-label .emblem { width: 18px; height: 18px; }
+
+/* Token Monster's first run: the felt room's warm colours (night in dark), round buttons, a monster saying hello. */
+html[data-skin="monster"] .ob { background: radial-gradient(70% 40% at 50% 0%, var(--accent-soft), transparent 70%), var(--page); color: var(--fg); }
+html[data-skin="monster"] .ob-top { border-bottom: 1.5px dashed var(--border); }
+html[data-skin="monster"] .ob-top::after { display: none; }
+html[data-skin="monster"] .ob-step, html[data-skin="monster"] .ob-skip { color: var(--muted-fg); text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+html[data-skin="monster"] .ob-kicker { color: var(--accent-text); text-transform: none; letter-spacing: 0; font-size: 13px; }
+html[data-skin="monster"] .ob-number { color: var(--fg); text-shadow: none; }
+html[data-skin="monster"] .ob-under, html[data-skin="monster"] .ob-end small, html[data-skin="monster"] .ob-fact span { color: var(--muted-fg); text-transform: none; letter-spacing: 0; }
+html[data-skin="monster"] .ob-fact { border-top: 1px solid var(--border); }
+html[data-skin="monster"] .ob-fact b, html[data-skin="monster"] .ob-col > h1 { color: var(--fg); text-transform: none; letter-spacing: -0.02em; }
+html[data-skin="monster"] .ob-tier b { color: var(--fg); text-transform: none; letter-spacing: 0; }
+html[data-skin="monster"] .ob-tier .emblem { filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.2)); }
+html[data-skin="monster"] .ob .button { border-radius: 14px; text-transform: none; letter-spacing: 0; }
+html[data-skin="monster"] .ob .button.primary, html[data-skin="monster"] .ob-next { background: var(--accent); color: var(--on-accent); border: 0; box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.15); }
+html[data-skin="monster"] .ob .button:not(.primary) { background: var(--surface); color: var(--fg); border: 1.5px solid var(--border); }
+html[data-skin="monster"] .ob .segmented { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+html[data-skin="monster"] .ob .segmented button { color: var(--muted-fg); border-radius: 9px; }
+html[data-skin="monster"] .ob .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+html[data-skin="monster"] .ob-skin { background: var(--surface); border: 1.5px solid var(--border); border-radius: 16px; color: var(--fg); }
+html[data-skin="monster"] .ob-skin img { border-radius: 10px; }
+html[data-skin="monster"] .ob-skin b { text-transform: none; letter-spacing: 0; font-size: 13px; }
+html[data-skin="monster"] .ob-skin[aria-pressed="true"] { border: 2px solid var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ob-hello { display: flex; align-items: flex-end; gap: 10px; margin: -6px 0 14px; }
+.ob-hello img { height: 96px; width: auto; filter: drop-shadow(0 8px 8px rgb(0 0 0 / 0.2)); }
+.ob-hello span { margin-bottom: 40px; padding: 7px 12px; border-radius: 16px 16px 16px 4px; background: var(--surface); font-size: 13px; font-weight: 800; box-shadow: 0 6px 14px -8px rgb(0 0 0 / 0.4); }
+
