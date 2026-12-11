@@ -74,7 +74,7 @@ const state = {
     hiddenSkills: [],
     /** The daily chart: the last 7 or 30 days, in 'tokens' or 'cost'. */
     chartDays: 30,
-    chartMeasure: 'tokens'
+    chartMeasure: 'tokens',    /** Monster's partner monster (0 to 6) when signed out; signed in, the account's is used. */    partner: null
   },
   /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
   avatars: {},
@@ -585,16 +585,81 @@ function todayTab(overview) {
   return profileHeader(overview) + error + top + streakCard(overview) + limitsCard(overview)
 }
 
+/** The monsters you have met, in the order of skins/monster/<n>.png, and how far you are toward each (1 is met). */
+function monsterDex(overview) {
+  const activity = overview.activity ?? {}
+  const dayTokens = overview.recent.map((day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0))
+  const bestDay = Math.max(activity.bestDay?.tokens ?? 0, overview.today.tokens, ...dayTokens)
+  const total = overview.account?.lifetime?.tokens ?? dayTokens.reduce((sum, amount) => sum + amount, 0)
+  const longest = Math.max(activity.longestStreak ?? 0, activity.streak ?? 0)
+  const crowned = (state.pastMonths ?? []).some((month) => month.rank === 1) || state.season?.mine?.rank === 1
+  // Each monster is met by one of these: any usage, 3 days in a row, 100M in a day, 10B in all, 1B in a day,
+  // 30 days in a row, first place on a month's worldwide board.
+  return [total > 0 ? 1 : 0, longest / 3, bestDay / 1e8, total / 1e10, bestDay / 1e9, longest / 30, crowned ? 1 : 0]
+    .map((share) => Math.min(1, share))
+}
+
+/** Your partner monster: the one you picked, while you have met it; else the last one you met. */
+function myPartner(overview) {
+  const met = monsterDex(overview).map((share) => share >= 1)
+  const picked = overview.account?.partner ?? state.prefs.partner
+  if (Number.isInteger(picked) && met[picked]) return picked
+  return Math.max(0, met.lastIndexOf(true))
+}
+
+/** A monster's picture, breathing and blinking (its closed-eye picture laid over it for a moment, skins.css). */
+const monsterPicture = (index, className = 'monster-me') => '<span class="' + className + '"><img src="skins/monster/' + index + '.png" alt="">' +
+  '<img class="blink" src="skins/monster/' + index + '-blink.png" alt=""></span>'
+
 /**
- * Monster's today: one of the seven monsters, a different one each day, says how much you fed it today. It breathes, and
- * blinks by showing its closed-eye picture (skins/monster/<n>-blink.png) laid over it for a moment (skins.css).
+ * Monster's today: your partner, big, says how much it ate today and how full it is, against your daily average
+ * (the days with usage among the last 30, today left out); the tummy gauge below shows the same.
  */
 function monsterStage(overview) {
-  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000)
-  const picture = 'skins/monster/' + (day % 7)
-  return '<section class="monster-stage"><span class="monster-me"><img src="' + picture + '.png" alt=""><img class="blink" src="' + picture + '-blink.png" alt=""></span>' +
-    '<span class="monster-say">' + t.monsterSays(tokens(overview.today.tokens)) + '</span></section>'
+  const partner = myPartner(overview)
+  const past = overview.recent.slice(0, -1).map((day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)).filter((amount) => amount > 0)
+  const average = past.length ? past.reduce((sum, amount) => sum + amount, 0) / past.length : 0
+  const full = average ? Math.round((overview.today.tokens / average) * 100) : null
+  const eaten = tokens(overview.today.tokens)
+  const say = full !== null && full >= 100 ? t.monsterFull(eaten)
+    : t.monsterSays(eaten) + (full !== null ? '<small>' + t.bellyLeft(full) + '</small>' : '')
+  const stage = '<section class="monster-stage"><span class="monster-say">' + say + '</span>' + monsterPicture(partner) +
+    '<button class="monster-name" data-action="tab" data-value="dex">' + esc(t.monsterNames[partner]) + '</button>' +
+    '<small class="monster-role">' + t.partnerLabel + '</small></section>'
+  const belly = full === null ? '' : '<section class="belly"><div class="belly-head"><b>' + t.bellyTitle + '</b><span class="num">' + full + '%</span></div>' +
+    '<div class="belly-bar"><i style="width:' + Math.min(100, full) + '%"></i></div><small>' + t.bellyNote(tokens(average)) + '</small></section>'
+  return stage + belly
 }
+
+/** Monster's collection: the seven monsters, the ones not met yet as shadows with how to meet them; a tap picks a partner. */
+function dexTab(overview) {
+  const dex = monsterDex(overview)
+  const partner = myPartner(overview)
+  const cards = dex.map((share, index) => {
+    const met = share >= 1
+    return '<button class="mon' + (met ? '' : ' locked') + (index === partner ? ' partner' : '') + '"' + (met ? ' data-action="partner" data-value="' + index + '"' : ' disabled') + '>' +
+      (index === partner ? '<em>' + t.partnerBadge + '</em>' : '') + '<img src="skins/monster/' + index + '.png" alt="">' +
+      '<b>' + (met ? esc(t.monsterNames[index]) : '???') + '</b><small>' + t.dexHow[index] + '</small></button>'
+  }).join('')
+  const next = dex.findIndex((share) => share < 1)
+  const nextCard = next < 0 ? '<section class="dex-next"><b>' + t.dexAll + '</b></section>'
+    : '<section class="dex-next"><img src="skins/monster/' + next + '.png" alt=""><div><small>' + t.dexNext + '</small><b>' + t.dexHow[next] + '</b>' +
+      '<div class="belly-bar"><i style="width:' + Math.round(dex[next] * 100) + '%"></i></div><span class="num">' + Math.round(dex[next] * 100) + '%</span></div></section>'
+  return '<div class="dex-head"><b>' + t.dexTitle + '</b><span class="num">' + dex.filter((share) => share >= 1).length + ' / ' + dex.length + '</span></div>' +
+    '<div class="dex">' + cards + '</div><p class="dex-hint">' + t.dexPick + '</p>' + nextCard
+}
+
+/** Monster's top three on their partners, on a podium: second, first, third. */
+function monsterPodium(entries) {
+  const top = [2, 1, 3].map((place) => entries.find((entry) => entry.rank === place)).filter(Boolean)
+  if (top.length < 3) return ''
+  return '<section class="podium">' + top.map((entry) => '<div class="pod p' + entry.rank + '"' + playerAction(entry) + '>' +
+    monsterPicture(partnerOfEntry(entry) ?? 0, 'pod-monster') + avatar(entry.login, 26, pictureOf(entry)) +
+    '<b>' + esc(entry.login) + '</b><span class="num">' + tokens(entry.tokens) + '</span><div class="step num">' + entry.rank + '</div></div>').join('') + '</section>'
+}
+
+/** Someone's partner monster on a board: yours from this panel, so a new pick shows at once; others' from the server. */
+const partnerOfEntry = (entry) => (idOf(entry) === myId() ? myPartner(state.overview) : Number.isInteger(entry.partner) ? entry.partner : null)
 
 /**
  * The whale skins' today, as the mockup drew it: the sea from edge to edge with your picture and a depth gauge, your
@@ -789,7 +854,9 @@ function change(entry) {
 function rankRow(entry, me, amount, lane = null) {
   // In the whale skins each person's sea creature for their level rides on their picture's corner.
   const level = tierFor(idOf(entry)) === null ? 0 : paceLevel(tierFor(idOf(entry)))
-  const buddy = whale() ? '<img class="buddy" src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">' : ''
+  const partner = monster() ? partnerOfEntry(entry) : null
+  const buddy = whale() ? '<img class="buddy" src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">'
+    : partner !== null ? '<img class="buddy" src="skins/monster/' + partner + '.png" alt="">' : ''
   const face = '<span class="face' + (entry.online ? ' online" title="' + t.onlineNow : '') + '">' + avatar(entry.login, 28, pictureOf(entry)) + buddy + '</span>'
   const movement = 'previousRank' in entry ? change(entry) : ''
   if (lane) {
@@ -874,7 +941,11 @@ function rankTable(board, me) {
   const ownRow = (entry) => {
     if (entry.rank !== rank) return row(entry)
     const above = (board.nearby ?? board.entries).find((other) => other.rank === rank - 1)
-    const chase = above ? '<div class="trow chase num">▲ ' + t.toPass(esc(above.login), t.tokensUnit(tokens(Math.max(0, above.tokens - mine.tokens)))) + '</div>' : ''
+    const gap = above ? tokens(Math.max(0, above.tokens - mine.tokens)) : ''
+    // In Monster your partner cheers you on toward the one above.
+    const chase = !above ? '' : monster()
+      ? '<div class="trow chase monster-chase"><img src="skins/monster/' + myPartner(state.overview) + '.png" alt=""><span>' + t.monsterChase(esc(above.login), '<b class="num">' + gap + '</b>') + '</span></div>'
+      : '<div class="trow chase num">▲ ' + t.toPass(esc(above.login), t.tokensUnit(gap)) + '</div>'
     return row(entry) + chase
   }
   // A board of one page shows whole in the summary too.
@@ -1059,6 +1130,8 @@ function rankingTab(overview) {
   if (!overview.account) parts.push(signInCard(overview))
   // The full ranking has no row of yours on most pages, so it keeps your place above it; the summary shows your row.
   else if (board && state.boardPage !== null) parts.push('<section class="me-bar">' + meCard(overview, board) + '</section>')
+  // Monster stands the top three on a podium, with their partners, over the summary.
+  if (monster() && board && state.boardPage === null) parts.push(monsterPodium(board.entries))
   // The board is worldwide for now; the country filter comes back with the countries' board.
   parts.push(boardSection(board, familyDropdown(), ''))
   if (state.boardError) parts.push(notice(t.boardFailed, state.boardError, 'error'))
@@ -1474,9 +1547,9 @@ function render() {
   }
   // Usage is split in two in every skin: today (today's figure and the limits) and the activity behind it.
   // Settings open in their own window, from the gear in the header.
-  const tabs = [['usage', t.tabToday], ['activity', t.tabActivity], ['ranking', t.tabRanking]]
+  const tabs = [['usage', t.tabToday], ['activity', t.tabActivity], ['ranking', t.tabRanking], ...(monster() ? [['dex', t.tabDex]] : [])]
   if (!tabs.some(([id]) => id === state.prefs.tab)) state.prefs.tab = 'usage'
-  const body = { usage: todayTab, activity: activityTab, ranking: rankingTab }[state.prefs.tab](overview)
+  const body = { usage: todayTab, activity: activityTab, ranking: rankingTab, dex: dexTab }[state.prefs.tab](overview)
   const errors = [overview.error, state.actionError].filter(Boolean).map((message) => notice(t.failed, message, 'error')).join('')
   // The record's profile has its own update button and status, so the footer would repeat them.
   // A redraw replaces every element; the field being typed in keeps its focus and caret.
@@ -1938,7 +2011,8 @@ async function saveLogin(login) {
 /** Switches the panel's text, numbers and dates, and tells the worker for its status bar and notifications. */
 function applyLanguage() {
   language = state.prefs.language === 'system' ? SYSTEM_LANGUAGE : matchLanguage(state.prefs.language)
-  t = stringsFor(language, state.prefs.skin !== 'classic')
+  // League of Tokens and Monster keep the ranked-game words; the other skins use the sport ones.
+  t = stringsFor(language, !['classic', 'monster'].includes(state.prefs.skin))
   relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
   regionNames = new Intl.DisplayNames([language], { type: 'region' })
   document.documentElement.lang = language
@@ -2152,6 +2226,11 @@ const ACTIONS = {
   },
   period: (value) => chooseBoard({ period: value }),
   'chart-days': (value) => choose({ chartDays: Number(value) }),
+  // Monster's partner: kept here, and on the account so boards show it.
+  partner: (value) => {
+    choose({ partner: Number(value) })
+    if (state.overview.account) void run('partner.set', { partner: Number(value) })
+  },
   'chart-measure': (value) => choose({ chartMeasure: value }),
   'skill-service': (value) => { state.skillService = value; render() },
   'skill-hide': (name) => choose({ hiddenSkills: [...state.prefs.hiddenSkills, name] }),

@@ -122,6 +122,8 @@ fn board_entry(entry: &Value) -> Value {
         "country": entry["country"],
         "avatarUrl": entry["avatar_url"],
         "github": entry["github"],
+        // The partner monster picked in the Monster skin; absent from servers before partners.
+        "partner": entry["partner"],
         "online": entry["online"],
         "tokens": entry["tokens"],
         "cost": entry["cost_usd"],
@@ -531,6 +533,7 @@ impl Worker {
             "showFlag": or(&settings["show_flag"], false.into()),
             "avatarChoice": or(&settings["avatar"], "github".into()),
             "hasCustomAvatar": or(&settings["has_custom_avatar"], false.into()),
+            "partner": settings["partner"],
             "githubAvatarUrl": or(&user["github_avatar_url"], user["avatar_url"].clone()),
             "country": user["country"],
             "lifetime": if lifetime["since"].as_str().is_some_and(|since| !since.is_empty()) {
@@ -1220,6 +1223,14 @@ impl Worker {
                 self.storage.set(LANGUAGE_KEY, input["language"].clone());
                 self.publish();
                 Ok(Value::Null)
+            }
+            "partner.set" => {
+                let token = self.signed_in()?;
+                request("PATCH", "/v1/me", Some(&token), Some(json!({ "partner": input["partner"] })))?;
+                if let Some(account) = self.lock().account.as_mut() {
+                    account["partner"] = input["partner"].clone();
+                }
+                Ok(self.publish())
             }
             "avatar.set" | "avatar.upload" => {
                 let token = self.signed_in()?;

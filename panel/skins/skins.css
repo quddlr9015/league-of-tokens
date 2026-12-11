@@ -538,13 +538,67 @@ html[data-skin="monster"] main > section, html[data-skin="monster"] .notice { bo
 html[data-skin="monster"] .tab[aria-selected="true"] { color: var(--accent-text); }
 html[data-skin="monster"] .profile .avatar, html[data-skin="monster"] .trow .avatar { border-radius: 12px; }
 html[data-skin="monster"] .brand-logo.whale { width: 30px; height: 30px; object-fit: contain; border-radius: 0; background: none; }
-html[data-skin="monster"] main > section.monster-stage { position: relative; display: grid; place-items: end center; height: 180px; padding: 0; overflow: hidden; background: radial-gradient(60% 60% at 50% 78%, rgb(255 255 255 / 0.5), transparent 70%); box-shadow: none; }
+
+
+/* Monster: your partner on Today, the collection (dex), the podium and the partners on the board. */
+html[data-skin="monster"] main > section.monster-stage { display: flex; flex-direction: column; align-items: center; height: auto; padding: 8px 0 4px; background: radial-gradient(55% 55% at 50% 62%, rgb(255 255 255 / 0.5), transparent 70%); box-shadow: none; }
+html[data-skin="monster"] .monster-stage .monster-me { height: 190px; }
+.monster-say { position: relative; z-index: 1; margin-bottom: 4px; max-width: 86%; border-radius: 16px; padding: 7px 14px; background: var(--surface); color: var(--fg); font-size: 14px; font-weight: 800; text-align: center; box-shadow: 0 8px 18px -10px rgb(60 40 120 / 0.5); }
+.monster-say small { display: block; color: var(--muted-fg); font-size: 11.5px; font-weight: 600; }
+.monster-say::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--surface); border-bottom: 0; }
+.monster-name { margin-top: -10px; position: relative; border: 0; border-radius: 10px; padding: 2px 12px; background: var(--accent); color: var(--on-accent); font: 800 13px var(--ui); cursor: pointer; }
+.monster-role { margin-top: 3px; color: var(--muted-fg); font-size: 11px; }
+html[data-skin="monster"] main > section.belly { padding: 11px 14px; }
+.belly-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
+.belly-head .num { color: var(--accent-text); font-size: 18px; font-weight: 700; }
+.belly-bar { height: 12px; margin: 6px 0 5px; border-radius: 7px; background: var(--track); overflow: hidden; }
+.belly-bar i { display: block; height: 100%; border-radius: 7px; background: linear-gradient(90deg, #9BE35C, #C6F06A); }
+.belly small { color: var(--muted-fg); font-size: 11.5px; }
+.dex-head { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 2px 10px; }
+.dex-head b { font-size: 16px; }
+.dex-head .num { color: var(--accent-text); font-size: 17px; font-weight: 700; }
+.dex { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mon { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 20px 4px 8px; border: 0; border-radius: 16px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; box-shadow: 0 8px 18px -14px rgb(60 40 120 / 0.55); }
+.mon img { height: 70px; width: auto; filter: drop-shadow(0 5px 5px rgb(60 40 120 / 0.25)); }
+.mon b { font-size: 13px; }
+.mon small { color: var(--muted-fg); font-size: 10.5px; }
+.mon.locked { cursor: default; }
+.mon.locked img { filter: brightness(0) opacity(0.16); }
+.mon.locked b { color: var(--muted-fg); }
+.mon.partner { box-shadow: 0 0 0 2.5px var(--accent); }
+.mon em { position: absolute; top: 6px; left: 6px; border-radius: 6px; padding: 0 5px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-style: normal; font-weight: 800; }
+.dex-hint { margin: 10px 2px; color: var(--muted-fg); font-size: 11.5px; }
+html[data-skin="monster"] main > section.dex-next { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.dex-next img { height: 62px; filter: brightness(0) opacity(0.2); }
+.dex-next > div { flex: 1; min-width: 0; }
+.dex-next small { color: var(--muted-fg); font-size: 11px; font-weight: 700; }
+.dex-next b { display: block; font-size: 13px; }
+.dex-next .num { color: var(--fg-2); font-size: 12px; }
+html[data-skin="monster"] main > section.podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 6px; padding: 6px 0 0; background: none; box-shadow: none; }
+.pod { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; cursor: pointer; }
+.pod .pod-monster { height: 92px; }
+.pod.p1 .pod-monster { height: 118px; }
+.pod .pod-monster img { display: block; height: 100%; width: auto; }
+.pod .pod-monster img.blink { position: absolute; inset: 0; opacity: 0; animation: monster-blink 5.3s steps(1) infinite; }
+.pod.p2 .pod-monster img.blink { animation-delay: 1.7s; }
+.pod.p3 .pod-monster img.blink { animation-delay: 3.1s; }
+.pod .pod-monster { position: relative; filter: drop-shadow(0 8px 8px rgb(60 40 120 / 0.3)); }
+.pod .avatar { position: absolute; top: 2px; right: 4px; border-radius: 8px; box-shadow: 0 0 0 2px var(--surface); }
+.pod b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.pod .num { font-size: 15px; font-weight: 700; }
+.pod .step { display: grid; place-items: center; width: 100%; height: 34px; margin-top: 4px; border-radius: 12px 12px 0 0; background: var(--surface); color: var(--accent-text); font-size: 20px; font-weight: 700; }
+.pod.p1 .step { height: 54px; background: linear-gradient(#FFE58A, #F2C24A); color: #8A5A00; }
+.pod.p2 .step { height: 44px; }
+html[data-skin="monster"] .face { position: relative; }
+html[data-skin="monster"] .face .buddy { position: absolute; right: -12px; bottom: -8px; width: 24px; height: 24px; object-fit: contain; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25)); }
+.trow.monster-chase { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; }
+.trow.monster-chase img { height: 34px; width: auto; }
+.trow.monster-chase b { color: var(--accent-text); }
+
 .monster-me { position: relative; height: 160px; transform-origin: 50% 100%; animation: monster-breathe 3.2s ease-in-out infinite; filter: drop-shadow(0 12px 12px rgb(60 40 120 / 0.3)); }
 .monster-me img { display: block; height: 100%; width: auto; }
 .monster-me img.blink { position: absolute; inset: 0; opacity: 0; animation: monster-blink 4.6s steps(1) infinite; }
 @keyframes monster-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.025, 0.975) translateY(1px); } }
 /* Shut for about a tenth of a second, twice close together now and then. */
 @keyframes monster-blink { 0%, 60% { opacity: 0; } 61%, 63% { opacity: 1; } 64%, 67% { opacity: 0; } 68%, 70% { opacity: 1; } 71%, 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink { animation: none; } }
-.monster-say { position: absolute; right: 12px; top: 14px; max-width: 46%; border-radius: 14px 14px 14px 4px; padding: 6px 11px; background: var(--surface); color: var(--fg); font-size: 12.5px; font-weight: 700; box-shadow: 0 6px 14px -8px rgb(60 40 120 / 0.5); }
-
+@media (prefers-reduced-motion: reduce) { .monster-me, .monster-me img.blink, .pod .pod-monster img.blink { animation: none; } }
