@@ -857,9 +857,7 @@ function change(entry) {
 function rankRow(entry, me, amount, lane = null) {
   // In the whale skins each person's sea creature for their level rides on their picture's corner.
   const level = tierFor(idOf(entry)) === null ? 0 : paceLevel(tierFor(idOf(entry)))
-  const partner = monster() ? partnerOfEntry(entry) : null
-  const buddy = whale() ? '<img class="buddy" src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">'
-    : partner !== null ? '<img class="buddy" src="skins/monster/' + partner + '.png" alt="">' : ''
+  const buddy = whale() ? '<img class="buddy" src="skins/' + state.prefs.skin + '/' + level + '.png" alt="">' : ''
   const face = '<span class="face' + (entry.online ? ' online" title="' + t.onlineNow : '') + '">' + avatar(entry.login, 28, pictureOf(entry)) + buddy + '</span>'
   const movement = 'previousRank' in entry ? change(entry) : ''
   if (lane) {
@@ -945,9 +943,9 @@ function rankTable(board, me) {
     if (entry.rank !== rank) return row(entry)
     const above = (board.nearby ?? board.entries).find((other) => other.rank === rank - 1)
     const gap = above ? tokens(Math.max(0, above.tokens - mine.tokens)) : ''
-    // In Monster your partner cheers you on toward the one above.
+    // In Monster the line cheers you on toward the one above; the monsters stay on the podium and Today.
     const chase = !above ? '' : monster()
-      ? '<div class="trow chase monster-chase"><img src="skins/monster/' + myPartner(state.overview) + '.png" alt=""><span>' + t.monsterChase(esc(above.login), '<b class="num">' + gap + '</b>') + '</span></div>'
+      ? '<div class="trow chase monster-chase"><span>' + t.monsterChase(esc(above.login), '<b class="num">' + gap + '</b>') + '</span></div>'
       : '<div class="trow chase num">▲ ' + t.toPass(esc(above.login), t.tokensUnit(gap)) + '</div>'
     return row(entry) + chase
   }
