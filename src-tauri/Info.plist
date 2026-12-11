@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- The name shown by macOS (Spotlight, Login Items, notifications); the bundle keeps its file name so updates replace it in place. -->
+  <!-- The name macOS shows (Spotlight, Login Items, notifications, permission prompts); the bundle keeps its file name so updates replace it in place. -->
+  <key>CFBundleName</key>
+  <string>Token Monster</string>
   <key>CFBundleDisplayName</key>
   <string>Token Monster</string>
   <key>LSUIElement</key>
