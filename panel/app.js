@@ -625,9 +625,7 @@ function monsterStage(overview) {
   const eaten = tokens(overview.today.tokens)
   const say = full !== null && full >= 100 ? t.monsterFull(eaten)
     : t.monsterSays(eaten) + (full !== null ? '<small>' + t.bellyLeft(full) + '</small>' : '')
-  // Five rooms take turns, one a day (skins.css); the night room in dark.
-  const room = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000) % 5
-  const stage = '<section class="monster-stage room-' + room + '"><span class="monster-say">' + say + '</span>' + monsterPicture(partner) +
+  const stage = '<section class="monster-stage"><span class="monster-say">' + say + '</span>' + monsterPicture(partner) +
     '<button class="monster-name" data-action="tab" data-value="dex">' + esc(t.monsterNames[partner]) + '</button>' +
     '<small class="monster-role">' + t.partnerLabel + '</small></section>'
   const belly = full === null ? '' : '<section class="belly"><div class="belly-head"><b>' + t.bellyTitle + '</b><span class="num">' + full + '%</span></div>' +
@@ -1252,7 +1250,16 @@ function languageSetting() {
 }
 
 /** A chosen theme is set on the page; without one, the stylesheet follows the 'dark' class Orca or the app sets. */
+/** Token Monster's rooms, one a day in turn; the room colours the whole panel (skins.css, data-room). */
+const ROOMS = ['peach', 'mint', 'sky', 'lemon', 'lilac']
+function applyRoom() {
+  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000)
+  if (monster()) document.documentElement.dataset.room = ROOMS[day % ROOMS.length]
+  else delete document.documentElement.dataset.room
+}
+
 function applyTheme() {
+  applyRoom()
   if (state.prefs.skin === 'classic') delete document.documentElement.dataset.skin
   else document.documentElement.dataset.skin = state.prefs.skin
   if (state.prefs.theme === 'system') delete document.documentElement.dataset.theme
@@ -1552,6 +1559,8 @@ function footer(overview) {
 }
 
 function render() {
+  // A panel left open past midnight moves to the next day's room.
+  applyRoom()
   const overview = state.overview
   const app = document.getElementById('app')
   if (!overview) {

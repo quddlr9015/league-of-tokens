@@ -700,8 +700,11 @@ fn main() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle().clone();
+            // A first start has no settings file yet.
+            let new_install = !store::data_dir().join("storage.json").exists();
             let storage = store::Store::new(store::data_dir().join("storage.json"));
             let worker = Worker::new(handle.clone(), storage, store::Secrets::new());
+            worker.settle_logo_style(new_install);
             app.manage(worker.clone());
             #[cfg(windows)]
             carry_over_login_item(&handle);

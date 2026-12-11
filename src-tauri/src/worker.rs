@@ -332,6 +332,14 @@ impl Worker {
     }
 
     /// The menu bar settings, with their defaults: every service's limit and the time to its reset; no usage or rank.
+    /// The menu bar's logos are one colour for someone new and stay in colour for people from before (who saw them so),
+    /// written once at start when no menu bar setting is saved yet.
+    pub fn settle_logo_style(&self, new_install: bool) {
+        if self.storage.get(MENU_BAR_KEY).is_null() {
+            self.storage.set(MENU_BAR_KEY, json!({ "logoStyle": if new_install { "mono" } else { "color" } }));
+        }
+    }
+
     /// What the menu bar shows and how, with each setting's default when it was never chosen or holds an unknown value:
     /// the services' logos in colour or one colour (mono), small, medium or large; each limit as a number, a bar or the
     /// logo alone; used or left; the services in an order, shown from a minimum used percent; red past WARN_PERCENT.
