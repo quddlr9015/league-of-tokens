@@ -236,11 +236,14 @@ const TIERS = [
  * Pace as five runners from Warm-up to Ultrarunner (two tiers each; small, a level is five bars filled up to it),
  * the whale skins as seven sea creatures from Plankton to Blue whale (Iron and Bronze are Plankton, as is no usage yet;
  * then Silver, Gold, Platinum and Emerald, Diamond, Master and Grandmaster, Challenger). Each level has its own picture
- * and colour (--level-<n>).
+ * and colour (--level-<n>). Monster keeps the ranked-game tiers; its plush monsters are company, not levels.
  */
 const LEVEL_STARTS = { pace: [0, 2, 4, 6, 8], 'whale-sticker': [0, 2, 3, 4, 6, 7, 9] }
 const pace = () => state.prefs.skin === 'pace'
 const whale = () => state.prefs.skin.startsWith('whale')
+const monster = () => state.prefs.skin === 'monster'
+/** Skins that draw characters (skins/<skin>/<n>.png) beside the settings window's sections. */
+const creatures = () => whale() || monster()
 const levels = () => LEVEL_STARTS[state.prefs.skin] ?? null
 /** The level a tier is in, in the skin shown (Classic: the tier itself). */
 const paceLevel = (tier) => (levels() ? levels().findLastIndex((start) => tier >= start) : tier)
@@ -265,13 +268,20 @@ function seasonTier(monthTokens, rank, season) {
   if (byTokens < DIAMOND || !rank) return byTokens
   return Math.max(DIAMOND, tierOf(rank, season.participants))
 }
-/** Classic keeps the ranked-game names; Pace and the whale skins name their levels. */
+/** Classic and Monster keep the ranked-game names; Pace and the whale skins name their levels. */
 const tierName = (tier) => (whale() ? t.whaleLevels : pace() ? t.paceLevels : t.tierNames)[paceLevel(tier)]
 
 /** A tier's emblem; null draws the unranked one. */
 /** The skins and their names; Classic keeps the original pictures, the others share the flat ones in skins/. */
-const SKINS = [['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Ocean']]
+const SKINS = [['classic', 'League of Tokens'], ['pace', 'Pace'], ['whale-sticker', 'Ocean'], ['monster', 'Monster']]
 const skinPicture = (folder, id) => (state.prefs.skin === 'classic' ? folder + '/' + id + '.png' : 'skins/' + folder + '/' + id + '.svg')
+/** The name and mark at the top of the panel and the settings window, in the skin shown. */
+function brand() {
+  if (whale()) return '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand
+  if (monster()) return '<img class="brand-logo whale" src="skins/monster/3.png" alt="">Token Monster'
+  if (pace()) return '<span class="brand-pace">Pace<i>.</i></span>'
+  return '<img class="brand-logo" src="logo.png" alt="">League of Tokens'
+}
 
 function emblem(tier, size, className = '') {
   const id = tier === null ? 'iron' : TIERS[tier].id
@@ -569,10 +579,17 @@ function todayTab(overview) {
     '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + money(overview.week.cost) + '</span><span class="num muted">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span></div></section>'
   // The whale skins show today as the sea your creature swims in.
   if (whale()) return (overview.account ? '' : signInCard(overview)) + seaToday(overview)
-  const top = hero
+  const top = monster() ? monsterStage(overview) + hero : hero
   if (!overview.account) return signInCard(overview) + top + streakCard(overview) + limitsCard(overview) + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
   return profileHeader(overview) + error + top + streakCard(overview) + limitsCard(overview)
+}
+
+/** Monster's today: one of the seven monsters, a different one each day, says how much you fed it today. */
+function monsterStage(overview) {
+  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000)
+  return '<section class="monster-stage"><img class="monster-me" src="skins/monster/' + (day % 7) + '.png" alt="">' +
+    '<span class="monster-say">' + t.monsterSays(tokens(overview.today.tokens)) + '</span></section>'
 }
 
 /**
@@ -1462,7 +1479,7 @@ function render() {
   const focused = document.activeElement?.id ? document.activeElement : null
   const caret = focused && [focused.selectionStart, focused.selectionEnd]
   app.innerHTML =
-    '<header><div class="brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : pace() ? '<span class="brand-pace">Pace<i>.</i></span>' : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') +
+    '<header><div class="brand">' + brand() +
     (overview.weekRank ? '<span class="rank-pill num">' + t.weekRank(overview.weekRank) + '</span>' : '') +
     '<button class="site-link" data-action="open-website" title="' + SITE_URL + '">' + icon('globe', 13) + t.website + '</button>' +
     (desktopApp ? '<button class="icon-button header-gear" data-action="open-settings" title="' + t.tabSettings + '" aria-label="' + t.tabSettings + '">' + icon('settings', 16) + '</button>' : '') + '</div>' +
@@ -1571,7 +1588,7 @@ function settingsWindow(overview) {
   const creature = { general: 3, menubar: 2, skin: 5, account: 4, folders: 1 }
   const emblemOf = { general: 'gold', menubar: 'platinum', skin: 'diamond', account: 'master', folders: 'emerald' }
   const navIcon = (id, name, index) => {
-    if (whale()) return '<span class="win-nav-icon creature"><img src="skins/' + state.prefs.skin + '/' + creature[id] + '.png" alt=""></span>'
+    if (creatures()) return '<span class="win-nav-icon creature"><img src="skins/' + state.prefs.skin + '/' + creature[id] + '.png" alt=""></span>'
     if (pace()) return '<span class="win-nav-icon lane num">' + (index + 1) + '</span>'
     return '<span class="win-nav-icon emblem-icon"><img src="tiers/' + emblemOf[id] + '.png" alt=""></span>'
   }
@@ -1597,7 +1614,7 @@ function settingsWindow(overview) {
     folders: foldersGroup(overview),
   }[section]
   const who = account ? '<div class="win-foot">' + avatar(account.login, 22, account.avatarUrl) + '<span>' + esc(account.login) + '</span></div>' : ''
-  return '<div class="win"><aside class="win-side"><div class="win-brand">' + (whale() ? '<img class="brand-logo whale" src="skins/' + state.prefs.skin + '/6.png" alt="">' + t.whaleBrand : pace() ? '<span class="brand-pace">Pace<i>.</i></span>' : '<img class="brand-logo" src="logo.png" alt="">League of Tokens') + '</div>' +
+  return '<div class="win"><aside class="win-side"><div class="win-brand">' + brand() + '</div>' +
     '<div class="win-group">' + t.tabSettings + '</div>' + nav + who + '</aside>' +
     '<main class="win-main"><h1 class="win-title">' + t.winSections[section] + '</h1>' + content + '</main></div>'
 }

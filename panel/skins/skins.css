@@ -517,3 +517,28 @@ html[data-skin^="whale"] .dive-sea { height: 170px; }
 .dives .chart-average span { top: 3px; bottom: auto; padding: 1px 6px; border-radius: 8px; background: rgb(16 39 61 / 0.7); color: #FFE58A; }
 .dive-card .day-names { gap: 3px; margin-left: 50px; }
 
+
+
+/* Monster: plush monsters on a periwinkle-to-lilac sky, soft white cards, violet accent. */
+html[data-skin="monster"] {
+  --page: #1A1730; --surface: #24203F; --card: #2D2850; --border: #3A3463; --edge: #312B55; --track: #383262;
+  --fg: #F3F0FF; --fg-2: #C9C2EC; --muted-fg: #9D95C8; --tint: rgb(255 255 255 / 0.05);
+  --hero: linear-gradient(170deg, #2C2A5C, #3A2A5E 55%, var(--page));
+  --accent: #A78BFF; --accent-hover: #9677FF; --accent-text: #C4B2FF; --accent-soft: rgb(167 139 255 / 0.16); --on-accent: #1A1730;
+  --radius: 18px; --display: "Inter", "Pretendard", sans-serif;
+}
+html[data-skin="monster"]:not(.dark):not([data-theme="dark"]), html[data-skin="monster"][data-theme="light"] {
+  --page: #E4E2FF; --surface: rgb(255 255 255 / 0.82); --card: #F1EEFF; --border: rgb(122 92 240 / 0.14); --edge: #ECE8FB; --track: #E6E1F8;
+  --fg: #2A2540; --fg-2: #5D5680; --muted-fg: #8A83A8; --tint: rgb(42 37 64 / 0.04);
+  --hero: linear-gradient(170deg, #B9C6FF, #CDBBFF 50%, #E9D7FF);
+  --accent: #7A5CF0; --accent-hover: #6A4AE6; --accent-text: #6243D8; --accent-soft: rgb(122 92 240 / 0.12); --on-accent: #FFFFFF;
+}
+html[data-skin="monster"] body { background: var(--hero) fixed; }
+html[data-skin="monster"] main > section, html[data-skin="monster"] .notice { border-radius: var(--radius); border-color: transparent; box-shadow: 0 10px 24px -16px rgb(60 40 120 / 0.55); }
+html[data-skin="monster"] .tab[aria-selected="true"] { color: var(--accent-text); }
+html[data-skin="monster"] .profile .avatar, html[data-skin="monster"] .trow .avatar { border-radius: 12px; }
+html[data-skin="monster"] .brand-logo.whale { width: 30px; height: 30px; object-fit: contain; border-radius: 0; background: none; }
+html[data-skin="monster"] main > section.monster-stage { position: relative; display: grid; place-items: end center; height: 180px; padding: 0; overflow: hidden; background: radial-gradient(60% 60% at 50% 78%, rgb(255 255 255 / 0.5), transparent 70%); box-shadow: none; }
+.monster-me { height: 160px; width: auto; object-fit: contain; filter: drop-shadow(0 12px 12px rgb(60 40 120 / 0.3)); }
+.monster-say { position: absolute; right: 12px; top: 14px; max-width: 46%; border-radius: 14px 14px 14px 4px; padding: 6px 11px; background: var(--surface); color: var(--fg); font-size: 12.5px; font-weight: 700; box-shadow: 0 6px 14px -8px rgb(60 40 120 / 0.5); }
+
