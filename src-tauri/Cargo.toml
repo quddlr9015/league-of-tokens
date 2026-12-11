@@ -18,6 +18,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 lot-engine = { path = "../engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 sys-locale = "0.3"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"

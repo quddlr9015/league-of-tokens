@@ -39,6 +39,9 @@ const ADDED_FOLDERS_KEY: &str = "log-folders";
 const MENU_BAR_KEY: &str = "menu-bar";
 /// Per service, the limit window and level (80 or 95) last told about.
 const LIMIT_ALERTS_KEY: &str = "limit-alerts";
+/// The subscription limits last shown, kept so that a service that does not answer just after a start (Anthropic's usage
+/// endpoint refuses often while Claude Code asks it too) still shows what was seen before.
+const LIMITS_SEEN_KEY: &str = "limits-seen";
 /// From this percent used, a limit shows in red when the warning is on.
 const WARN_PERCENT: f64 = 90.0;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -97,6 +100,8 @@ struct State {
     avatar_order: VecDeque<String>,
     /// Each service's subscription limits (limits.rs), in limits::SERVICES order, when it was last asked, and whether it is being asked.
     limits: Vec<Value>,
+    /// The services signed in here whose limits cannot be read (limits::Fetched::Unreadable).
+    limit_notes: Vec<&'static str>,
     limits_at: Option<i64>,
     antigravity_at: Option<i64>,
     limits_fetching: bool,
@@ -301,6 +306,7 @@ impl Worker {
                 avatars: HashMap::new(),
                 avatar_order: VecDeque::new(),
                 limits: Vec::new(),
+                limit_notes: Vec::new(),
                 limits_at: None,
                 antigravity_at: None,
                 limits_fetching: false,
@@ -410,24 +416,35 @@ impl Worker {
         };
         let log_places = self.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         let fetched = crate::limits::fetch_all(&log_places, antigravity);
+        let stored = self.storage.get(LIMITS_SEEN_KEY);
         {
             let mut state = self.lock();
             if antigravity {
                 state.antigravity_at = Some(now_ms());
             }
-            let mut limits = Vec::new();
+            let (mut limits, mut notes) = (Vec::new(), Vec::new());
             for (service, result) in fetched {
                 match result {
                     crate::limits::Fetched::Limits(found) => limits.push(found),
                     crate::limits::Fetched::Missing => {}
-                    crate::limits::Fetched::Failed => limits.extend(state.limits.iter().find(|seen| seen["service"] == service).cloned()),
+                    crate::limits::Fetched::Failed => {
+                        let seen = state.limits.iter().find(|seen| seen["service"] == service).cloned();
+                        let saved = || stored.as_array()?.iter().find(|saved| saved["service"] == service).map(|saved| crate::limits::aged(saved, now_ms()));
+                        limits.extend(seen.or_else(saved));
+                        notes.extend(state.limit_notes.iter().copied().filter(|seen| *seen == service));
+                    }
+                    crate::limits::Fetched::Unreadable => notes.push(service),
                 }
             }
             state.limits = limits;
+            state.limit_notes = notes;
             state.limits_at = Some(now_ms());
             state.limits_fetching = false;
         }
         let limits = self.lock().limits.clone();
+        if stored != json!(limits) {
+            self.storage.set(LIMITS_SEEN_KEY, json!(limits));
+        }
         self.announce_limits(&limits);
         self.publish();
     }
@@ -724,6 +741,7 @@ impl Worker {
             "folders": state.scan.as_ref().map(|result| json!(result.folders)).unwrap_or_else(|| json!([])),
             "addedFolders": self.added_folders().iter().map(|folder| json!({ "path": folder.to_string_lossy(), "shown": scan::shown(folder) })).collect::<Vec<_>>(),
             "limits": state.limits,
+            "limitNotes": state.limit_notes,
             "limitsAt": state.limits_at,
             "menuBar": self.menu_bar(),
         })

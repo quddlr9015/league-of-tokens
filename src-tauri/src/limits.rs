@@ -32,6 +32,8 @@ pub enum Fetched {
     Missing,
     /// The service did not answer this time (network, rate limit), or was not asked: the limits seen last keep showing.
     Failed,
+    /// The service is signed in, but keeps its sign-in where this app does not read it: the panel says so instead.
+    Unreadable,
 }
 
 /// Asks every service at once; Antigravity only when antigravity is set. log_places carries CLAUDE_CONFIG_DIR and
@@ -41,8 +43,9 @@ pub fn fetch_all(log_places: &BTreeMap<String, String>, antigravity: bool) -> Ve
         log_places.get(name).map(PathBuf::from).or_else(|| std::env::var_os(name).map(PathBuf::from)).or_else(|| dirs::home_dir().map(|home| home.join(default)))
     };
     let (claude_home, codex_home) = (place("CLAUDE_CONFIG_DIR", ".claude"), place("CODEX_HOME", ".codex"));
+    let custom_claude_home = log_places.contains_key("CLAUDE_CONFIG_DIR") || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
     thread::scope(|scope| {
-        let claude = scope.spawn(|| claude(claude_home.as_ref()));
+        let claude = scope.spawn(|| claude(claude_home.as_ref(), custom_claude_home));
         let codex = scope.spawn(|| codex(codex_home.as_ref()));
         let antigravity = scope.spawn(move || if antigravity { self::antigravity() } else { Fetched::Failed });
         let joined = |handle: thread::ScopedJoinHandle<'_, Fetched>| handle.join().unwrap_or(Fetched::Failed);
@@ -73,28 +76,59 @@ fn get_json(call: ureq::Request) -> Result<Value, Fetched> {
 
 /// Claude Code's sign-in: in the keychain on macOS (read with the security tool, which Claude Code writes it with, so
 /// no permission prompt shows), else in .credentials.json in its folder. Its claudeAiOauth part, or None.
-fn claude_sign_in(home: Option<&PathBuf>) -> Option<Value> {
-    let parse = |text: &str| -> Option<Value> {
-        let start = text.find('{')?;
-        let value: Value = serde_json::from_str(text[start..].trim()).ok()?;
-        value["claudeAiOauth"]["accessToken"].is_string().then(|| value["claudeAiOauth"].clone())
-    };
+/// With CLAUDE_CONFIG_DIR set, Claude Code names the keychain item after that folder (keychain_services).
+fn claude_sign_in(home: Option<&PathBuf>, custom_home: bool) -> Option<Value> {
     if cfg!(target_os = "macos") {
         // The service can hold more than one item; the one with claudeAiOauth is wanted.
         let user = std::env::var("USER").unwrap_or_default();
-        for account in [Some("unknown"), Some(user.as_str()), None] {
-            let mut security = Command::new("/usr/bin/security");
-            security.args(["find-generic-password", "-s", "Claude Code-credentials", "-w"]);
-            if let Some(account) = account {
-                security.args(["-a", account]);
-            }
-            let Ok(output) = security.stderr(Stdio::null()).output() else { continue };
-            if let Some(sign_in) = output.status.success().then(|| parse(&String::from_utf8_lossy(&output.stdout))).flatten() {
-                return Some(sign_in);
+        for service in keychain_services(home.filter(|_| custom_home)) {
+            for account in [Some("unknown"), Some(user.as_str()), None] {
+                let mut security = Command::new("/usr/bin/security");
+                security.args(["find-generic-password", "-s", &service, "-w"]);
+                if let Some(account) = account {
+                    security.args(["-a", account]);
+                }
+                let Ok(output) = security.stderr(Stdio::null()).output() else { continue };
+                if let Some(sign_in) = output.status.success().then(|| claude_oauth(&String::from_utf8_lossy(&output.stdout))).flatten() {
+                    return Some(sign_in);
+                }
             }
         }
     }
-    parse(&std::fs::read_to_string(home?.join(".credentials.json")).ok()?)
+    claude_oauth(&std::fs::read_to_string(home?.join(".credentials.json")).ok()?)
+}
+
+/// The keychain items to look in: for a CLAUDE_CONFIG_DIR folder, "Claude Code-credentials-" and the first 8 hex digits
+/// of the folder's SHA-256 first, then the plain one.
+fn keychain_services(custom_home: Option<&PathBuf>) -> Vec<String> {
+    use sha2::{Digest, Sha256};
+    let mut services = Vec::new();
+    if let Some(home) = custom_home {
+        let digest = Sha256::digest(home.to_string_lossy().as_bytes());
+        let short: String = digest.iter().take(4).map(|byte| format!("{byte:02x}")).collect();
+        services.push(format!("Claude Code-credentials-{short}"));
+    }
+    services.push("Claude Code-credentials".to_string());
+    services
+}
+
+/// The claudeAiOauth part of the stored sign-in. `security -w` prints the item in hex when it holds any non-ASCII
+/// character (a name in Korean, say), so hex is decoded first.
+fn claude_oauth(text: &str) -> Option<Value> {
+    let text = text.trim();
+    let decoded = from_hex(text);
+    let text = decoded.as_deref().unwrap_or(text);
+    let start = text.find('{')?;
+    let value: Value = serde_json::from_str(text[start..].trim()).ok()?;
+    value["claudeAiOauth"]["accessToken"].is_string().then(|| value["claudeAiOauth"].clone())
+}
+
+fn from_hex(text: &str) -> Option<String> {
+    if text.is_empty() || text.len() % 2 != 0 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok()).collect();
+    String::from_utf8(bytes?).ok()
 }
 
 /// "Max 20x" from the subscription type "max" and the tier "default_claude_max_20x"; "Pro", "Team" and so on.
@@ -113,8 +147,12 @@ fn capitalized(word: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-fn claude(home: Option<&PathBuf>) -> Fetched {
-    let Some(sign_in) = claude_sign_in(home) else { return Fetched::Missing };
+fn claude(home: Option<&PathBuf>, custom_home: bool) -> Fetched {
+    let Some(sign_in) = claude_sign_in(home, custom_home) else { return Fetched::Missing };
+    // Claude Code renews its sign-in only while it runs; until then the limits seen last keep showing.
+    if sign_in["expiresAt"].as_i64().is_some_and(|at| at <= chrono::Utc::now().timestamp_millis()) {
+        return Fetched::Failed;
+    }
     let token = sign_in["accessToken"].as_str().unwrap_or_default();
     let call = AGENT.get("https://api.anthropic.com/api/oauth/usage").set("authorization", &format!("Bearer {token}")).set("anthropic-beta", "oauth-2025-04-20");
     let usage = match get_json(call) {
@@ -149,10 +187,14 @@ fn claude(home: Option<&PathBuf>) -> Fetched {
 
 fn codex(home: Option<&PathBuf>) -> Fetched {
     let Some(auth) = home.and_then(|home| std::fs::read_to_string(home.join("auth.json")).ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
-        return Fetched::Missing;
+        return if home.is_some_and(|home| codex_signed_in_elsewhere(home)) { Fetched::Unreadable } else { Fetched::Missing };
     };
     // Signed in with an API key instead of ChatGPT: no subscription limits.
     let (Some(token), Some(account)) = (auth["tokens"]["access_token"].as_str(), auth["tokens"]["account_id"].as_str()) else { return Fetched::Missing };
+    // Codex renews its sign-in only while it runs; until then the limits seen last keep showing.
+    if jwt_expires_at(token).is_some_and(|at| at <= chrono::Utc::now().timestamp()) {
+        return Fetched::Failed;
+    }
     let call = AGENT.get("https://chatgpt.com/backend-api/wham/usage").set("authorization", &format!("Bearer {token}")).set("chatgpt-account-id", account);
     let usage = match get_json(call) {
         Ok(usage) => usage,
@@ -178,7 +220,52 @@ fn codex(home: Option<&PathBuf>) -> Fetched {
     Fetched::Limits(json!({ "service": "codex", "plan": plan, "windows": windows }))
 }
 
+/// Whether Codex keeps its sign-in in the keychain or its encrypted store (cli_auth_credentials_store in config.toml)
+/// rather than auth.json. Reading its keychain item would ask the person for access, so it is only noticed: on macOS by
+/// the item's presence (no password is read), elsewhere by the setting alone.
+fn codex_signed_in_elsewhere(home: &PathBuf) -> bool {
+    let Some(store) = std::fs::read_to_string(home.join("config.toml")).ok().and_then(|config| codex_auth_store(&config)) else { return false };
+    if store == "file" {
+        return false;
+    }
+    if cfg!(target_os = "macos") && store != "encrypted" {
+        let found = Command::new("/usr/bin/security").args(["find-generic-password", "-s", "Codex Auth"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        return found.is_ok_and(|status| status.success());
+    }
+    true
+}
+
+/// cli_auth_credentials_store from the top of Codex's config.toml (before any [table]).
+fn codex_auth_store(config: &str) -> Option<String> {
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            return None;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if key.trim() == "cli_auth_credentials_store" {
+            let value = value.split('#').next().unwrap_or_default().trim().trim_matches(|c| c == '"' || c == '\'');
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+/// A JWT's exp claim, in seconds.
+fn jwt_expires_at(token: &str) -> Option<i64> {
+    use base64::Engine;
+    let payload = token.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    serde_json::from_slice::<Value>(&bytes).ok()?["exp"].as_i64()
+}
+
 // ---- Antigravity ----
+
+/// Whether agy's error says its account cannot be used until someone signs in or verifies it; other errors (the
+/// network, Google's servers) are passing, and the limits seen last keep showing.
+fn agy_signed_out(error: &str) -> bool {
+    let error = error.to_lowercase();
+    ["sign in", "signing in", "sign-in", "log in", "login", "not eligible", "verify your account", "unauthenticated", "credentials"].iter().any(|word| error.contains(word))
+}
 
 /// The agy CLI: where ANTIGRAVITY_CLI_PATH says, on the PATH, or where its installer and Homebrew put it.
 fn agy_program() -> Option<PathBuf> {
@@ -226,7 +313,7 @@ fn antigravity() -> Fetched {
     let Ok(output) = child.wait_with_output() else { return Fetched::Failed };
     let Ok(report) = serde_json::from_slice::<Value>(&output.stdout) else { return Fetched::Failed };
     if report["status"].as_str() != Some("SUCCESS") {
-        return Fetched::Missing;
+        return if agy_signed_out(report["error"].as_str().unwrap_or_default()) { Fetched::Missing } else { Fetched::Failed };
     }
     let mut windows = Vec::new();
     for group in report["command"]["data"]["groups"].as_array().into_iter().flatten() {
@@ -272,6 +359,18 @@ pub fn name(service: &str) -> &'static str {
     }
 }
 
+/// A service's limits as saved earlier, at now: a window whose reset has passed starts over.
+pub fn aged(limits: &Value, now: i64) -> Value {
+    let mut limits = limits.clone();
+    for window in limits["windows"].as_array_mut().into_iter().flatten() {
+        if window["resetsAt"].as_i64().is_some_and(|at| at <= now) {
+            window["used"] = json!(0.0);
+            window["resetsAt"] = Value::Null;
+        }
+    }
+    limits
+}
+
 /// The window a service is closest to running out of, which the menu bar shows: the most used one, the first of equals
 /// (as the panel's fullest picks it).
 pub fn fullest(limits: &Value) -> Option<&Value> {
@@ -280,4 +379,63 @@ pub fn fullest(limits: &Value) -> Option<&Value> {
         Some(top) if used(window) <= used(top) => Some(top),
         _ => Some(window),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_sign_in_security_prints_in_hex() {
+        let stored = r#"{"claudeAiOauth":{"accessToken":"token","subscriptionType":"max"},"mcpOAuth":{"서버":{}}}"#;
+        let hex: String = stored.bytes().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(claude_oauth(&format!("{hex}\n")).unwrap()["accessToken"], "token");
+        assert_eq!(claude_oauth(stored).unwrap()["subscriptionType"], "max");
+        assert!(claude_oauth(r#"{"mcpOAuth":{}}"#).is_none());
+    }
+
+    #[test]
+    fn reads_a_jwt_expiry() {
+        use base64::Engine;
+        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"exp":1700000000}"#);
+        assert_eq!(jwt_expires_at(&format!("head.{payload}.sig")), Some(1_700_000_000));
+        assert_eq!(jwt_expires_at("not-a-jwt"), None);
+    }
+
+    #[test]
+    fn a_saved_window_past_its_reset_starts_over() {
+        let saved = json!({ "service": "claude", "windows": [
+            { "kind": "session", "used": 40.0, "resetsAt": 1_000 },
+            { "kind": "week", "used": 56.0, "resetsAt": 9_000 }
+        ] });
+        let now = aged(&saved, 5_000);
+        assert_eq!(now["windows"][0]["used"], 0.0);
+        assert!(now["windows"][0]["resetsAt"].is_null());
+        assert_eq!(now["windows"][1]["used"], 56.0);
+    }
+
+    #[test]
+    fn reads_where_codex_keeps_its_sign_in() {
+        assert_eq!(codex_auth_store("model = \"o3\"\ncli_auth_credentials_store = \"keyring\" # mac\n").as_deref(), Some("keyring"));
+        assert_eq!(codex_auth_store("cli_auth_credentials_store = 'auto'").as_deref(), Some("auto"));
+        assert_eq!(codex_auth_store("[projects.\"/x\"]\ncli_auth_credentials_store = \"keyring\""), None);
+        assert_eq!(codex_auth_store("model = \"o3\""), None);
+    }
+
+    #[test]
+    fn tells_a_signed_out_agy_from_a_passing_error() {
+        assert!(agy_signed_out("Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue."));
+        assert!(agy_signed_out("Please sign in to continue"));
+        assert!(!agy_signed_out("request failed: connection reset by peer"));
+        assert!(!agy_signed_out(""));
+    }
+
+    #[test]
+    fn looks_in_the_folder_item_first_for_a_custom_folder() {
+        assert_eq!(keychain_services(None), ["Claude Code-credentials"]);
+        let services = keychain_services(Some(&PathBuf::from("/Users/me/.claude-work")));
+        assert_eq!(services.len(), 2);
+        assert!(services[0].starts_with("Claude Code-credentials-") && services[0].len() == "Claude Code-credentials-".len() + 8);
+        assert_eq!(services[1], "Claude Code-credentials");
+    }
 }

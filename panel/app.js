@@ -551,7 +551,8 @@ const WARN_PERCENT = 90
  * red from 90%. Limits of a group of models (Antigravity's Gemini and Claude/GPT) share a line led by the group's name.
  */
 function limitsCard(overview) {
-  if (overview.limits.length === 0) return ''
+  const notes = overview.limitNotes ?? []
+  if (overview.limits.length === 0 && notes.length === 0) return ''
   const now = Date.now()
   const rows = overview.limits.map((service) => {
     const [, name, logoId] = SERVICES.find(([id]) => id === service.service)
@@ -568,6 +569,10 @@ function limitsCard(overview) {
       service.windows.filter((window) => window.group === group).map(bar).join('') + '</div>').join('')
     return '<div class="limit"><div class="limit-head">' + logo(logoId, 16) + '<strong>' + name + '</strong>' +
       (service.plan ? '<small>' + esc(service.plan) + '</small>' : '') + reset + '</div>' + bars + '</div>'
+  }).join('') + notes.map((id) => {
+    const [, name, logoId] = SERVICES.find(([known]) => known === id)
+    return '<div class="limit"><div class="limit-head">' + logo(logoId, 16) + '<strong>' + name + '</strong></div>' +
+      '<p class="limit-note">' + esc(t.limitUnreadable[id] ?? '') + '</p></div>'
   }).join('')
   return '<section class="card limits-card"><h2>' + t.limitsTitle + (overview.limitsAt ? '<small>' + ago(overview.limitsAt) + '</small>' : '') + '</h2>' + rows + '</section>'
 }

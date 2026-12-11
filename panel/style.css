@@ -588,6 +588,7 @@ img.avatar { object-fit: cover; background: var(--card); }
 .limit-head { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .limit-head strong { font-weight: 800; }
 .limit-head small { color: var(--fg-2); font-size: 12px; font-weight: 600; }
+.limit-note { margin: 4px 0 0; color: var(--fg-2); font-size: 12px; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
 .limit-head .limit-reset { margin-left: auto; color: var(--muted-fg); font-size: 11px; white-space: nowrap; }
 .limit-bars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; margin-top: 4px; padding-left: 22px; }
 .limit-bars.grouped { grid-template-columns: 74px repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
