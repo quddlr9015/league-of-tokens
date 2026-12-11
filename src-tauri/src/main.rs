@@ -239,6 +239,11 @@ fn tray_picture(item: &TrayLimit, look: &TrayLook) -> Option<(tauri::image::Imag
 pub fn set_tray_status(app: &AppHandle, text: &str, limits: &[TrayLimit], look: &TrayLook, tooltip: &str) {
     let Some(tray) = app.tray_by_id("main") else { return };
     if cfg!(target_os = "macos") {
+        // The app's own monster follows the logos' look: in colour, or a one-colour template macOS tints.
+        let monster = if look.color { &include_bytes!("../../app/tray@2x.png")[..] } else { &include_bytes!("../../app/tray-mono@2x.png")[..] };
+        if let Ok(picture) = tauri::image::Image::from_bytes(monster) {
+            let _ = if look.color { tray.set_icon(Some(picture)) } else { tray.set_icon_templated(Some(picture)) };
+        }
         let _ = tray.set_title((!text.is_empty()).then(|| format!(" {text}")));
         let order: Vec<String> = limits.iter().map(|item| item.service.clone()).collect();
         let shell = app.state::<Shell>();
@@ -357,7 +362,8 @@ fn refresh_in_background(app: &AppHandle) {
 }
 
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
-    // The app logo in colour, at twice the menu bar's size for high-DPI screens.
+    // The app's monster in colour, at twice the menu bar's size for high-DPI screens; on macOS set_tray_status switches
+    // it to the one-colour template when the logos are one colour.
     let icon = tauri::image::Image::from_bytes(include_bytes!("../../app/tray@2x.png"))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
