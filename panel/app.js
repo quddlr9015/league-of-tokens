@@ -78,7 +78,7 @@ const state = {
     chartMeasure: 'tokens',
     /** The period the Activity card shows: week, month or lifetime. */
     recordPeriod: 'week',
-    /** Token Monster's room colour: peach, mint, sky, lemon or lilac. */
+    /** Token Monster's room colour: peach, milk, mint, sky, lemon or lilac. */
     room: 'peach',    /** Monster's partner monster (0 to 6) when signed out; signed in, the account's is used. */    partner: null
   },
   /** Pictures as data URLs by their address; the panel cannot load remote images, so the worker fetches them. */
@@ -1295,7 +1295,7 @@ function languageSetting() {
  * Token Monster's rooms; the chosen one colours the whole panel (skins.css, data-room). Peach is the light and dark
  * look; each other room is a look of its own, in its daytime colours.
  */
-const ROOMS = ['peach', 'mint', 'sky', 'lemon', 'lilac']
+const ROOMS = ['peach', 'milk', 'mint', 'sky', 'lemon', 'lilac']
 function applyRoom() {
   if (monster()) document.documentElement.dataset.room = state.prefs.room
   else delete document.documentElement.dataset.room
