@@ -829,7 +829,7 @@ function signInCard(overview) {
     '<button class="button' + (index === 0 ? ' primary' : '') + '" data-action="signin" data-value="' + provider + '">' +
     providerIcon(provider) + t.signInWith(PROVIDER_NAMES[provider]) + '</button>').join('')
   return '<div class="notice"><div class="title">' + t.joinTitle + '</div><div class="small muted">' + t.joinBody + '</div>' +
-    '<div class="actions">' + buttons + '</div><div class="small muted scope-note">' + icon('lock', 12) + t.signInScope + '</div></div>'
+    '<div class="actions">' + buttons + '</div><div class="small muted join-public">' + t.joinPublic + '</div><div class="small muted scope-note">' + icon('lock', 12) + t.signInScope + '</div></div>'
 }
 
 /** The code to enter at GitHub or Google while a sign-in waits. */
@@ -1484,7 +1484,7 @@ function menuBarGroup(overview) {
   const services = SERVICES.map(([id, name, logoId]) => {
     const service = found(id)
     const top = service && fullest(service)
-    const detail = service ? [service.plan, windowLabel(top) + ' ' + Math.round(top.used) + '%'].filter(Boolean).map(esc).join(' · ') : t.limitNone
+    const detail = service ? [service.plan, windowLabel(top) + ' ' + Math.round(top.used) + '%'].filter(Boolean).map(esc).join(' · ') : overview.limitsOn ? t.limitNone : t.checkLimitsOff
     return '<div class="setting with-logo' + (service ? '' : ' disabled') + '">' + logo(logoId, 20) +
       '<div class="text"><div class="title">' + name + '</div><div class="detail">' + detail + '</div></div>' +
       switchFor(id, t.menuBarLimit(name), settings[id] && Boolean(service), !service) + '</div>'
@@ -1758,11 +1758,11 @@ function settingsWindow(overview) {
       '<img src="skins/previews/' + id + '-' + look + '.png" alt=""><span class="skin-name">' + label + '</span></button>').join('') + '</div></div>').join('')
   const visibility = account ? '<section class="stack">' +
     setting('toggle-listed', t.listed, t.listedDetail, account.listed) +
-    (signedInWithGitHub(account) ? setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) : '') +
+    setting('toggle-commits', t.shareCommits, t.shareCommitsDetail, account.shareCommits) +
     setting('toggle-country', t.shareCountry, t.shareCountryDetail(account.country ? flag(account.country) + ' ' + esc(countryName(account.country)) : t.unknownCountry), account.shareCountry) +
     '</section>' + notice(t.privacyTitle, t.privacy) : signInCard(overview)
   const content = {
-    general: '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + languageSetting() + '</section>',
+    general: '<section class="stack">' + setting('toggle-alerts', t.alerts, t.alertsDetail, overview.alerts) + setting('toggle-limits', t.checkLimits, t.checkLimitsDetail, overview.limitsOn) + languageSetting() + '</section>',
     menubar: menuBarGroup(overview),
     skin: '<div class="skin-pairs">' + cards + '</div>',
     account: visibility,
@@ -2387,6 +2387,7 @@ const ACTIONS = {
   'toggle-listed': () => run('account.set', { listed: !state.overview.account.listed }),
   'toggle-commits': () => run('account.set', { shareCommits: !state.overview.account.shareCommits }),
   'toggle-country': () => run('account.set', { shareCountry: !state.overview.account.shareCountry }),
+  'toggle-limits': () => run('limits.set', { on: !state.overview.limitsOn }),
   'toggle-alerts': () => run('alerts.set', { on: !state.overview.alerts }),
   'menubar-toggle': (name) => run('menubar.set', { [name]: !state.overview.menuBar[name] }),
   'menubar-today': (shown) => run('menubar.set', { today: shown }),

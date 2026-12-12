@@ -12,6 +12,16 @@ AI token usage, estimated cost and leaderboards in the menu bar (macOS) or the s
 - **Panel**: Usage, Ranking (people, countries and the world map, and private leagues) and Settings.
 - **One machine, one count**: it reuses the machine id and log ledger of the Orca plugin and the Herdr mod, so running them side by side does not count usage twice.
 
+## What it reads and what it sends
+
+- **Reads, on your computer**: the AI tools' logs and the ids of commits you authored, to count tokens and commits; and the sign-ins of Claude Code (on a Mac, in the keychain, read with macOS's `security` tool) and Codex (`~/.codex/auth.json`), to ask Anthropic and OpenAI how much of your subscription limits is left. Antigravity's limits come from its `agy` tool. Settings → General → **Check subscription limits** turns this off (`limits.rs`).
+- **Sends to Anthropic and OpenAI**: each one's own sign-in, to its own address. The sign-ins and the limits never go to the ranking server.
+- **Sends to the ranking server** (`herdr-rank-api.kohanacloud.com`), every 10 minutes once you sign in: tokens per model and day, a random machine id, and hashes of commit ids; with **Share commit counts** off, no commits at all. The server notes the country of the upload. Prompts, code, file names and paths are never sent (`upload` in `worker.rs`).
+- **Gets from the ranking server, signed in or not**: the price table, the leaderboards and which sign-ins it offers. Updates come from this repository's releases.
+- **Public once you sign in**: your name, picture and totals on the leaderboards, until you turn off **Show me on the leaderboard**.
+
+If the Herdr mod is signed in on this computer, the app uses that account. The [privacy policy](https://tokenmonster.app/privacy) covers the server.
+
 ## How it is built
 
 A [Tauri](https://tauri.app) app in Rust, showing the panel in the system's web view (WebKit on macOS and Linux, WebView2 on Windows).

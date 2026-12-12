@@ -43,6 +43,8 @@ const MONSTER_DEFAULTS_KEY: &str = "monster-defaults-set";
 const LIMIT_ALERTS_KEY: &str = "limit-alerts";
 /// The subscription limits last shown, kept so that a service that does not answer just after a start (Anthropic's usage
 /// endpoint refuses often while Claude Code asks it too) still shows what was seen before.
+/// Whether the services are asked for their limits; unset means yes.
+const LIMITS_ON_KEY: &str = "limits-on";
 const LIMITS_SEEN_KEY: &str = "limits-seen";
 /// From this percent used, a limit shows in red when the warning is on.
 const WARN_PERCENT: f64 = 90.0;
@@ -204,7 +206,19 @@ fn explorer_of(scan: Option<&ScanResult>) -> Vec<Maker> {
 #[derive(Serialize)]
 struct UploadDay<'a> {
     usage: Vec<&'a UsageRow>,
-    commits: &'a [String],
+    commits: Vec<String>,
+}
+
+/// What goes to the server in place of a commit id (its first 16 characters); the server hashes the ids older versions
+/// and the Herdr mod send the same way (usage.ts, commitHash), so a commit counts once whichever sent it.
+fn commit_hash(commit: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(format!("token-monster:commit:{commit}")).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A day's commits as uploaded: hashed, and none unless the account shares them and the server takes hashes.
+fn commits_to_send(commits: &[String], shared: bool, server_takes_hashes: bool) -> Vec<String> {
+    if shared && server_takes_hashes { commits.iter().map(|commit| commit_hash(commit)).collect() } else { Vec::new() }
 }
 
 /// The variables in LOG_PLACES from the login shell, read once: an app opened from the Dock, Finder or a desktop menu
@@ -426,8 +440,16 @@ impl Worker {
         self.storage.set(LIMIT_ALERTS_KEY, told);
     }
 
-    /// Asks the services for their limits unless that was done within max_age_ms, then shows them.
+    /// Whether the services are asked for their limits with their sign-ins on this computer (Settings, General).
+    fn limits_on(&self) -> bool {
+        self.storage.get(LIMITS_ON_KEY) != Value::Bool(false)
+    }
+
+    /// Asks the services for their limits unless that was done within max_age_ms or is turned off, then shows them.
     fn refresh_limits(&self, max_age_ms: i64) {
+        if !self.limits_on() {
+            return;
+        }
         let antigravity = {
             let mut state = self.lock();
             if state.limits_fetching || state.limits_at.is_some_and(|at| now_ms() - at < max_age_ms) {
@@ -441,6 +463,11 @@ impl Worker {
         let stored = self.storage.get(LIMITS_SEEN_KEY);
         {
             let mut state = self.lock();
+            // Turned off while the services were being asked: what they said is dropped.
+            if !self.limits_on() {
+                state.limits_fetching = false;
+                return;
+            }
             if antigravity {
                 state.antigravity_at = Some(now_ms());
             }
@@ -595,6 +622,11 @@ impl Worker {
         state.week_rank = me["rank"].as_i64();
         state.week_tokens = me["tokens"].as_i64().unwrap_or(0);
         Ok(())
+    }
+
+    fn account_known(&self, token: &str) -> Result<(), ApiError> {
+        let known = self.lock().account.is_some();
+        if known { Ok(()) } else { self.load_account(token) }
     }
 
     /// This week's neighbours, from the public board (its top 100).
@@ -766,6 +798,7 @@ impl Worker {
             "limits": state.limits,
             "limitNotes": state.limit_notes,
             "limitsAt": state.limits_at,
+            "limitsOn": self.limits_on(),
             "menuBar": self.menu_bar(),
         })
     }
@@ -857,6 +890,8 @@ impl Worker {
             Some(providers) => providers.iter().filter_map(|provider| provider.as_str().map(String::from)).collect(),
             None => vec!["claude".into(), "codex".into()],
         };
+        let shares_commits = self.lock().account.as_ref().is_some_and(|account| account["shareCommits"] == true);
+        let takes_hashes = health["hashed_commits"] == true;
         let sent = self.storage.get(UPLOADED_KEY);
         let now = now_ms();
         let growing = [local_day(now), local_day(now - DAY_MS)];
@@ -868,7 +903,7 @@ impl Worker {
             if day.as_str() < oldest.as_str() {
                 continue;
             }
-            let data = UploadDay { usage: everything.usage.iter().filter(|row| accepted.contains(&row.provider)).collect(), commits: &everything.commits };
+            let data = UploadDay { usage: everything.usage.iter().filter(|row| accepted.contains(&row.provider)).collect(), commits: commits_to_send(&everything.commits, shares_commits, takes_hashes) };
             // The prefix changes whenever a day's meaning or what the server keeps per day changes, so every day goes up
             // once more: "models:" since the server keeps each day's usage per model too, for the website's models board.
             let signature = format!("models:{}", serde_json::to_string(&data).unwrap_or_default());
@@ -882,7 +917,7 @@ impl Worker {
             days.push(json!({ "day": day, "usage": data.usage, "commits": commits }));
         }
         if !days.is_empty() {
-            request("POST", "/v1/usage", Some(token), Some(json!({ "device_id": result.device_id, "days": days })))?;
+            request("POST", "/v1/usage", Some(token), Some(json!({ "device_id": result.device_id, "commits_hashed": true, "days": days })))?;
         }
         self.storage.set(UPLOADED_KEY, Value::Object(signatures));
         self.lock().uploaded_at = Some(now_ms());
@@ -918,7 +953,8 @@ impl Worker {
                 self.announce_new_makers(&explorer_of(Some(&result)));
                 self.storage.set(LAST_SCAN_KEY, json!({ "scannedAt": scanned_at, "result": result }));
                 match self.token() {
-                    Some(token) => match self.upload(&token, &result).and_then(|_| self.load_account(&token)) {
+                    // The account says whether commits are shared, so it is known before anything is sent.
+                    Some(token) => match self.account_known(&token).and_then(|_| self.upload(&token, &result)).and_then(|_| self.load_account(&token)) {
                         Ok(()) => {
                             if let Err(failure) = self.load_rival() {
                                 eprintln!("rival: {}", failure.message);
@@ -1337,6 +1373,26 @@ impl Worker {
                 self.storage.set(ALERTS_KEY, on.into());
                 Ok(self.publish())
             }
+            // Off stops reading the services' sign-ins and forgets the limits they gave.
+            "limits.set" => {
+                let on = input["on"].as_bool().unwrap_or(true);
+                {
+                    let mut state = self.lock();
+                    self.storage.set(LIMITS_ON_KEY, on.into());
+                    state.limits_at = None;
+                    state.antigravity_at = None;
+                    if !on {
+                        state.limits.clear();
+                        state.limit_notes.clear();
+                        self.storage.delete(LIMITS_SEEN_KEY);
+                    }
+                }
+                if on {
+                    let worker = self.clone();
+                    thread::spawn(move || worker.refresh_limits(0));
+                }
+                Ok(self.publish())
+            }
             "account.delete" => {
                 request("DELETE", "/v1/me", Some(&self.signed_in()?), None)?;
                 self.forget_account();
@@ -1444,4 +1500,23 @@ fn activity_of(daily: &BTreeMap<String, (i64, f64)>, today: &str) -> Value {
         "costPerMillion": weeks.get(&this_week).copied().and_then(per_million),
         "lastCostPerMillion": weeks.get(&last_week).copied().and_then(per_million),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashes_a_commit_id_the_way_the_server_does() {
+        // The same value is checked in the server: worker/test/commit-marks.test.ts.
+        assert_eq!(commit_hash("0123456789abcdef"), "8802dfa10e606ae8");
+    }
+
+    #[test]
+    fn sends_no_commits_unless_they_are_shared_and_the_server_takes_hashes() {
+        let commits = ["0123456789abcdef".to_string()];
+        assert_eq!(commits_to_send(&commits, true, true), ["8802dfa10e606ae8"]);
+        assert!(commits_to_send(&commits, false, true).is_empty());
+        assert!(commits_to_send(&commits, true, false).is_empty());
+    }
 }

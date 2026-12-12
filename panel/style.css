@@ -265,6 +265,7 @@ footer .status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsi
 .notice.error { border-color: var(--loss-line); background: var(--loss-bg); }
 .notice.accent { border-color: rgb(123 97 255 / 0.5); background: rgb(123 97 255 / 0.1); }
 .notice .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+.notice .join-public { margin-top: 10px; }
 .notice .scope-note { display: flex; gap: 6px; align-items: flex-start; margin-top: 10px; }
 .notice .scope-note svg { flex: none; margin-top: 2px; }
 .code { font: 700 22px/1.2 var(--orca-font-mono, ui-monospace, monospace); letter-spacing: 0.08em; margin: 6px 0 2px; user-select: all; }
