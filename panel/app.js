@@ -655,6 +655,53 @@ function sendPartner() {
 const monsterPicture = (index, className = 'monster-me') => '<span class="' + className + '"><img src="skins/monster/' + index + '.png" alt="">' +
   '<img class="blink" src="skins/monster/' + index + '-blink.png" alt=""></span>'
 
+/**
+ * EXPERIMENT (branch monster-motion-experiment): the partner in the room moves. It looks at the pointer, breathes,
+ * blinks, laughs when clicked and when today's tokens go up. Set MONSTER_MOTION to false for the still pictures.
+ * Only monsters with a rig move (monster-motion/rigs/<name>.js); the others keep their pictures.
+ */
+const MONSTER_MOTION = true
+const MOVING_MONSTERS = { 3: 'green' }
+/** One moving monster per rig name: { host, monster } once loaded, false after a failure, a promise while loading. */
+const movingMonsters = {}
+let monsterEngine = null
+
+/** Puts the moving monster over its still picture in the room just drawn; the picture stays until it has loaded, and for good if it fails. */
+function attachMovingMonster() {
+  const place = document.querySelector('.monster-me[data-moving]')
+  if (!place) return
+  const name = place.dataset.moving
+  const ready = movingMonsters[name]
+  if (ready?.host) {
+    place.append(ready.host)
+    place.classList.add('moving')
+    ready.monster.wake()
+    return
+  }
+  if (ready !== undefined) return
+  movingMonsters[name] = (async () => {
+    monsterEngine ??= await import('./monster-motion/monster.js')
+    // People who asked for less motion keep the still picture.
+    if (monsterEngine.reducedMotion()) return undefined
+    const rig = (await import('./monster-motion/rigs/' + name + '.js')).default
+    const host = document.createElement('span')
+    host.className = 'monster-moving'
+    const monster = await monsterEngine.mountMonster(host, rig, new URL('./monster-motion/rigs/', import.meta.url))
+    return { host, monster }
+  })().then((made) => {
+    movingMonsters[name] = made
+    if (made) attachMovingMonster()
+  }, (failure) => {
+    movingMonsters[name] = false
+    console.warn('[moving monster]', failure)
+  })
+}
+
+/** The moving monster laughs for a moment (new tokens arrived). */
+function monsterLaugh() {
+  for (const made of Object.values(movingMonsters)) made?.monster?.laugh(1.4)
+}
+
 /** Monster's today: the room with your partner, then today's card with the tummy in it. */
 function monsterToday(overview, hero) {
   const { stage, belly } = monsterStage(overview)
@@ -667,7 +714,8 @@ function monsterStage(overview) {
   const past = overview.recent.slice(0, -1).map((day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)).filter((amount) => amount > 0)
   const average = past.length ? past.reduce((sum, amount) => sum + amount, 0) / past.length : 0
   const full = average ? Math.round((overview.today.tokens / average) * 100) : null
-  const stage = '<section class="monster-stage">' + monsterPicture(partner) +
+  const moving = MONSTER_MOTION && MOVING_MONSTERS[partner]
+  const stage = '<section class="monster-stage">' + (moving ? monsterPicture(partner).replace('>', ' data-moving="' + moving + '">') : monsterPicture(partner)) +
     '<small class="monster-role">' + t.partnerLabel + '</small></section>'
   const belly = full === null ? '' : '<div class="belly" title="' + esc(t.bellyNote(tokens(average))) + '"><span>' + t.bellyTitle + '</span>' +
     '<div class="belly-bar"><i style="width:' + Math.min(100, full) + '%"></i></div><b class="num">' + full + '%</b></div>'
@@ -1604,6 +1652,11 @@ function footer(overview) {
 }
 
 function render() {
+  draw()
+  attachMovingMonster()
+}
+
+function draw() {
   // A panel left open past midnight moves to the next day's room.
   applyRoom()
   const overview = state.overview
@@ -2607,6 +2660,8 @@ orca.plugin.on('overview.changed', (overview) => {
   if (previous?.account?.login !== overview.account?.login) forgetRecords(false)
   else if (previous?.uploadedAt !== overview.uploadedAt) forgetRecords()
   render()
+  // EXPERIMENT: the moving monster laughs when today's tokens go up.
+  if (previous && overview.today?.tokens > previous.today?.tokens) monsterLaugh()
   sendPartner()
   if (previous?.account?.login !== overview.account?.login || previous?.uploadedAt !== overview.uploadedAt) void loadBoard()
 })
