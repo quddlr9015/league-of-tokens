@@ -87,10 +87,13 @@ function start(el, rig) {
     var w = el.clientWidth, h = el.clientHeight;
     if (!w || !h) return;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    px = Math.min(canvas.width / view[2], canvas.height / view[3]);
-    if (!frame) draw();
+    var cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (cw === canvas.width && ch === canvas.height) return;
+    // Setting the size wipes the canvas, so draw at once instead of leaving it empty until the next frame.
+    canvas.width = cw;
+    canvas.height = ch;
+    px = Math.min(cw / view[2], ch / view[3]);
+    draw();
   }
 
   function base(c) {
