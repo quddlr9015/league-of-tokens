@@ -232,15 +232,15 @@ fn tray_picture(item: &TrayLimit, look: &TrayLook) -> Option<(tauri::image::Imag
     Some((tauri::image::Image::new_owned(canvas, canvas_width, TRAY_PIXELS), template))
 }
 
-/// Shows or folds a menu bar item without taking it out. Hiding an item takes it out of the menu bar and showing it
-/// puts it back leftmost, where another app's item that came meanwhile could sit between the app's items; a folded
-/// item keeps its place, so the app's items stay side by side.
+/// Shows or hides a menu bar item without taking it out. Taking an item out of the menu bar and making it again puts it
+/// back leftmost, where another app's item that came meanwhile could sit between the app's items; an item hidden with
+/// isVisible keeps its place, so the app's items stay side by side. Folding to zero width also keeps the place, but the
+/// menu bar still spaces the empty item, leaving a gap.
 #[cfg(target_os = "macos")]
 fn fold_tray_item(tray: &tauri::tray::TrayIcon, shown: bool) {
     let _ = tray.with_inner_tray_icon(move |inner| {
         if let Some(item) = inner.ns_status_item() {
-            // -1 is NSVariableStatusItemLength: as wide as the item's picture and text.
-            item.setLength(if shown { -1.0 } else { 0.0 });
+            item.setVisible(shown);
         }
     });
 }
