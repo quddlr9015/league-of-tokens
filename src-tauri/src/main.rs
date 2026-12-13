@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod api;
 mod limits;
+mod resources;
 mod store;
 mod texts;
 mod worker;

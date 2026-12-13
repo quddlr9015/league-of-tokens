@@ -104,7 +104,7 @@ struct State {
     avatar_order: VecDeque<String>,
     /// Each service's subscription limits (limits.rs), in limits::SERVICES order, when it was last asked, and whether it is being asked.
     limits: Vec<Value>,
-    /// The services signed in here whose limits cannot be read (limits::Fetched::Unreadable).
+    /// Services signed in here whose limits cannot be shown, and why (limits::shown): "codex", or "codex-expired".
     limit_notes: Vec<&'static str>,
     limits_at: Option<i64>,
     antigravity_at: Option<i64>,
@@ -473,17 +473,12 @@ impl Worker {
             }
             let (mut limits, mut notes) = (Vec::new(), Vec::new());
             for (service, result) in fetched {
-                match result {
-                    crate::limits::Fetched::Limits(found) => limits.push(found),
-                    crate::limits::Fetched::Missing => {}
-                    crate::limits::Fetched::Failed => {
-                        let seen = state.limits.iter().find(|seen| seen["service"] == service).cloned();
-                        let saved = || stored.as_array()?.iter().find(|saved| saved["service"] == service).map(|saved| crate::limits::aged(saved, now_ms()));
-                        limits.extend(seen.or_else(saved));
-                        notes.extend(state.limit_notes.iter().copied().filter(|seen| *seen == service));
-                    }
-                    crate::limits::Fetched::Unreadable => notes.push(service),
-                }
+                let seen = state.limits.iter().find(|seen| seen["service"] == service);
+                let last = seen.or_else(|| stored.as_array()?.iter().find(|saved| saved["service"] == service));
+                let noted = state.limit_notes.iter().copied().find(|note| note.split('-').next() == Some(service));
+                let (known, note) = crate::limits::shown(service, result, last, noted, now_ms());
+                notes.extend(note);
+                limits.extend(known);
             }
             state.limits = limits;
             state.limit_notes = notes;
@@ -1180,6 +1175,7 @@ impl Worker {
         match name {
             "overview.get" => Ok(self.overview()),
             "overview.refresh" => Ok(self.sync()),
+            "resources.get" => Ok(crate::resources::now()),
             "board.get" => Ok(self.fetch_board(&input)?),
             "countries.get" => Ok(self.countries(&input)?),
             "leagues.get" => {

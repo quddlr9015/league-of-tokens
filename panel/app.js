@@ -571,6 +571,20 @@ function menuBarText(service, settings) {
 const MENU_BAR_LOGO = { small: 12, medium: 14, large: 18 }
 const WARN_PERCENT = 90
 
+/** Asked every two minutes (Antigravity every five), so older numbers than this did not come this time. */
+const LIMITS_OLD_MS = 15 * 60 * 1000
+
+/** The program that renews a service's sign-in. */
+const toolName = (service, name) => (service === 'claude' ? 'Claude Code' : name)
+
+/** Under a service whose limits could not be read again: when they were read, and what renews them. */
+function staleNote(service, name, now) {
+  const old = service.at && now - service.at > LIMITS_OLD_MS
+  if (!old && !service.expired) return ''
+  const words = [old ? t.limitStale(ago(service.at)) : '', service.expired ? t.limitExpired(toolName(service.service, name)) : '']
+  return '<p class="limit-note">' + esc(words.filter(Boolean).join(' ')) + '</p>'
+}
+
 /**
  * Each subscription the person has here: its plan, when its fullest limit resets, and a bar per limit, gold from 70% and
  * red from 90%. Limits of a group of models (Antigravity's Gemini and Claude/GPT) share a line led by the group's name.
@@ -593,11 +607,13 @@ function limitsCard(overview) {
     const bars = groups.map((group) => '<div class="limit-bars' + (group ? ' grouped' : '') + '">' + (group ? '<span class="limit-group">' + esc(group) + '</span>' : '') +
       service.windows.filter((window) => window.group === group).map(bar).join('') + '</div>').join('')
     return '<div class="limit"><div class="limit-head">' + logo(logoId, 16) + '<strong>' + name + '</strong>' +
-      (service.plan ? '<small>' + esc(service.plan) + '</small>' : '') + reset + '</div>' + bars + '</div>'
+      (service.plan ? '<small>' + esc(service.plan) + '</small>' : '') + reset + '</div>' + bars + staleNote(service, name, now) + '</div>'
   }).join('') + notes.map((id) => {
-    const [, name, logoId] = SERVICES.find(([known]) => known === id)
+    // "codex", or "codex-expired" when its sign-in ran out before its limits were ever read.
+    const [service, expired] = id.split('-')
+    const [, name, logoId] = SERVICES.find(([known]) => known === service)
     return '<div class="limit"><div class="limit-head">' + logo(logoId, 16) + '<strong>' + name + '</strong></div>' +
-      '<p class="limit-note">' + esc(t.limitUnreadable[id] ?? '') + '</p></div>'
+      '<p class="limit-note">' + esc(expired ? t.limitExpired(toolName(service, name)) : t.limitUnreadable[service] ?? '') + '</p></div>'
   }).join('')
   return '<section class="card limits-card"><h2>' + t.limitsTitle + (overview.limitsAt ? '<small>' + ago(overview.limitsAt) + '</small>' : '') + '</h2>' + rows + '</section>'
 }
@@ -614,10 +630,57 @@ function todayTab(overview) {
   // The whale skins show today as the sea your creature swims in.
   if (whale()) return (overview.account ? '' : signInCard(overview)) + seaToday(overview)
   const top = monster() ? monsterToday(overview, hero) : hero + streakCard(overview)
-  if (!overview.account) return signInCard(overview) + top + limitsCard(overview) + tierCard(overview)
+  if (!overview.account) return signInCard(overview) + top + limitsCard(overview) + machineCard() + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
-  return profileHeader(overview) + error + top + limitsCard(overview)
+  return profileHeader(overview) + error + top + limitsCard(overview) + machineCard()
 }
+
+// ---- What the AI tools use on this computer ----
+
+const MACHINE_EVERY_MS = 3000
+const TOOL_LOGOS = { 'Claude Code': 'claude', Claude: 'claude', Codex: 'gpt', 'Gemini CLI': 'gemini', 'Qwen Code': 'qwen', Antigravity: 'antigravity' }
+
+/** "6.4 GB" or "820 MB". */
+const bytes = (amount) => (amount >= 1e9 ? (amount / 2 ** 30).toFixed(1) + ' GB' : Math.round(amount / 2 ** 20) + ' MB')
+const percent = (amount) => (amount === null ? '–' : (amount > 0 && amount < 0.95 ? '<1' : Math.round(amount)) + '%')
+
+/** Processor and memory now (src-tauri/src/resources.rs): the whole computer, the AI tools together, then each tool. */
+function machineCard() {
+  return '<section class="card machine-card" title="' + esc(t.machineHint) + '">' + machineRows() + '</section>'
+}
+
+function machineRows() {
+  const machine = state.machine
+  const head = '<h2>' + t.machineTitle + '<span><small>CPU</small><small>' + t.machineMemory + '</small></span></h2>'
+  if (!machine) return head
+  const line = (name, copies, cpu, memory, kind, logoId) => '<div class="machine-row ' + kind + '">' + (logoId ? logo(logoId, 14) : '<i></i>') +
+    '<strong>' + esc(name) + (copies ? '<small>' + esc(t.machineCopies(copies)) + '</small>' : '') + '</strong>' +
+    '<span class="num">' + percent(cpu) + '</span><span class="num">' + memory + '</span></div>'
+  const sum = (field) => machine.tools.reduce((total, tool) => total + (tool[field] ?? 0), 0)
+  const cpu = machine.cpu === null ? null : sum('cpu')
+  return head +
+    line(t.machineWhole, 0, machine.cpu, bytes(machine.memory) + ' <small>/ ' + Math.round(machine.memoryTotal / 2 ** 30) + '</small>', 'whole') +
+    (machine.tools.length === 0 ? '<p class="limit-note">' + t.machineNone + '</p>' :
+      line(t.machineTools, 0, cpu, bytes(sum('memory')), 'whole') +
+      machine.tools.map((tool) => line(tool.name, tool.copies, tool.cpu, bytes(tool.memory), 'tool', TOOL_LOGOS[tool.name])).join(''))
+}
+
+/** Asks again every few seconds, only while the card is on screen; one ask at a time. The first has no processor use yet, so the second follows soon. */
+let machineTimer = 0
+async function watchMachine() {
+  if (machineTimer) return
+  if (!document.querySelector('.machine-card') || document.hidden || !document.hasFocus()) return
+  machineTimer = -1
+  state.machine = await orca.plugin.request('resources.get').catch(() => state.machine)
+  const card = document.querySelector('.machine-card')
+  if (card) card.innerHTML = machineRows()
+  machineTimer = setTimeout(() => {
+    machineTimer = 0
+    void watchMachine()
+  }, state.machine?.cpu === null ? 1000 : MACHINE_EVERY_MS)
+}
+window.addEventListener('focus', () => void watchMachine())
+document.addEventListener('visibilitychange', () => void watchMachine())
 
 /** The monsters you have met, in the order of skins/monster/<n>.png, and how far you are toward each (1 is met). */
 function monsterDex(overview) {
@@ -1567,7 +1630,9 @@ function menuBarGroup(overview) {
     line(t.mbValue, choose('value', [['used', t.mbUsed], ['left', t.mbLeft]]))
   // The services in their menu bar order, each with arrows to move it.
   const order = '<div class="mb-order">' + settings.order.map((id, index) => {
-    const [, name, logoId] = SERVICES.find(([known]) => known === id)
+    // "codex", or "codex-expired" when its sign-in ran out before its limits were ever read.
+    const [service, expired] = id.split('-')
+    const [, name, logoId] = SERVICES.find(([known]) => known === service)
     const move = (to, iconName, label, off) => '<button class="icon-button" data-action="menubar-move" data-value="' + id + ':' + to + '" aria-label="' + label + '"' + (off ? ' disabled' : '') + '>' + icon(iconName, 13) + '</button>'
     return '<span class="mb-chip">' + move(index - 1, 'left', t.previous, index === 0) + logo(logoId, 14) + name + move(index + 1, 'right', t.next, index === settings.order.length - 1) + '</span>'
   }).join('') + '</div>'
@@ -1652,6 +1717,7 @@ function footer(overview) {
 function render() {
   draw()
   attachMovingMonster()
+  void watchMachine()
 }
 
 function draw() {

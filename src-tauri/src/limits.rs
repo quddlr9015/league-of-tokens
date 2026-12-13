@@ -28,10 +28,12 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
 pub enum Fetched {
     /// { service, plan, windows }.
     Limits(Value),
-    /// The service is not signed in here (or its sign-in expired): its limits stop showing.
+    /// The service is not signed in here: its limits stop showing.
     Missing,
     /// The service did not answer this time (network, rate limit), or was not asked: the limits seen last keep showing.
     Failed,
+    /// The sign-in here ran out; its tool renews it the next time it runs. The limits seen last keep showing, with that said.
+    Expired,
     /// The service is signed in, but keeps its sign-in where this app does not read it: the panel says so instead.
     Unreadable,
 }
@@ -67,7 +69,8 @@ fn time_ms(text: Option<&str>) -> Option<i64> {
 fn get_json(call: ureq::Request) -> Result<Value, Fetched> {
     match call.call() {
         Ok(response) => response.into_json::<Value>().map_err(|_| Fetched::Failed),
-        Err(ureq::Error::Status(401 | 403, _)) => Err(Fetched::Missing),
+        Err(ureq::Error::Status(401, _)) => Err(Fetched::Expired),
+        Err(ureq::Error::Status(403, _)) => Err(Fetched::Missing),
         Err(_) => Err(Fetched::Failed),
     }
 }
@@ -75,9 +78,11 @@ fn get_json(call: ureq::Request) -> Result<Value, Fetched> {
 // ---- Claude ----
 
 /// Claude Code's sign-in: in the keychain on macOS (read with the security tool, which Claude Code writes it with, so
-/// no permission prompt shows), else in .credentials.json in its folder. Its claudeAiOauth part, or None.
+/// no permission prompt shows), or in .credentials.json in its folder, where it goes when the keychain is locked (over
+/// SSH, say). Old ones stay behind, so the one that runs out last is used. Its claudeAiOauth part, or None.
 /// With CLAUDE_CONFIG_DIR set, Claude Code names the keychain item after that folder (keychain_services).
 fn claude_sign_in(home: Option<&PathBuf>, custom_home: bool) -> Option<Value> {
+    let mut sign_ins = Vec::new();
     if cfg!(target_os = "macos") {
         // The service can hold more than one item; the one with claudeAiOauth is wanted.
         let user = std::env::var("USER").unwrap_or_default();
@@ -89,13 +94,20 @@ fn claude_sign_in(home: Option<&PathBuf>, custom_home: bool) -> Option<Value> {
                     security.args(["-a", account]);
                 }
                 let Ok(output) = security.stderr(Stdio::null()).output() else { continue };
-                if let Some(sign_in) = output.status.success().then(|| claude_oauth(&String::from_utf8_lossy(&output.stdout))).flatten() {
-                    return Some(sign_in);
-                }
+                sign_ins.extend(output.status.success().then(|| claude_oauth(&String::from_utf8_lossy(&output.stdout))).flatten());
+            }
+            if !sign_ins.is_empty() {
+                break;
             }
         }
     }
-    claude_oauth(&std::fs::read_to_string(home?.join(".credentials.json")).ok()?)
+    sign_ins.extend(home.and_then(|home| std::fs::read_to_string(home.join(".credentials.json")).ok()).and_then(|text| claude_oauth(&text)));
+    newest(sign_ins)
+}
+
+/// The sign-in that runs out last, the first of equals; one without an end never runs out.
+fn newest(sign_ins: Vec<Value>) -> Option<Value> {
+    sign_ins.into_iter().rev().max_by_key(|sign_in| sign_in["expiresAt"].as_i64().unwrap_or(i64::MAX))
 }
 
 /// The keychain items to look in: for a CLAUDE_CONFIG_DIR folder, "Claude Code-credentials-" and the first 8 hex digits
@@ -149,9 +161,9 @@ fn capitalized(word: &str) -> String {
 
 fn claude(home: Option<&PathBuf>, custom_home: bool) -> Fetched {
     let Some(sign_in) = claude_sign_in(home, custom_home) else { return Fetched::Missing };
-    // Claude Code renews its sign-in only while it runs; until then the limits seen last keep showing.
+    // Claude Code renews its sign-in only while it runs.
     if sign_in["expiresAt"].as_i64().is_some_and(|at| at <= chrono::Utc::now().timestamp_millis()) {
-        return Fetched::Failed;
+        return Fetched::Expired;
     }
     let token = sign_in["accessToken"].as_str().unwrap_or_default();
     let call = AGENT.get("https://api.anthropic.com/api/oauth/usage").set("authorization", &format!("Bearer {token}")).set("anthropic-beta", "oauth-2025-04-20");
@@ -191,9 +203,9 @@ fn codex(home: Option<&PathBuf>) -> Fetched {
     };
     // Signed in with an API key instead of ChatGPT: no subscription limits.
     let (Some(token), Some(account)) = (auth["tokens"]["access_token"].as_str(), auth["tokens"]["account_id"].as_str()) else { return Fetched::Missing };
-    // Codex renews its sign-in only while it runs; until then the limits seen last keep showing.
+    // Codex renews its sign-in only while it runs.
     if jwt_expires_at(token).is_some_and(|at| at <= chrono::Utc::now().timestamp()) {
-        return Fetched::Failed;
+        return Fetched::Expired;
     }
     let call = AGENT.get("https://chatgpt.com/backend-api/wham/usage").set("authorization", &format!("Bearer {token}")).set("chatgpt-account-id", account);
     let usage = match get_json(call) {
@@ -359,6 +371,30 @@ pub fn name(service: &str) -> &'static str {
     }
 }
 
+/// The limits to show for a service after asking it at now, and the note the panel shows when there are none. last is
+/// what was shown before. Each keeps when it was read (at), so old numbers are never shown as new ones, and whether
+/// only its tool's next run can renew them (expired).
+pub fn shown(service: &'static str, fetched: Fetched, last: Option<&Value>, note: Option<&'static str>, now: i64) -> (Option<Value>, Option<&'static str>) {
+    let kept = |expired: bool| {
+        last.map(|last| {
+            let mut limits = aged(last, now);
+            limits["expired"] = json!(expired);
+            limits
+        })
+    };
+    match fetched {
+        Fetched::Limits(mut found) => {
+            found["at"] = json!(now);
+            (Some(found), None)
+        }
+        Fetched::Missing => (None, None),
+        // Not asked or no answer: what was known of the sign-in still holds.
+        Fetched::Failed => (kept(last.is_some_and(|last| last["expired"] == true)), note.filter(|_| last.is_none())),
+        Fetched::Expired => (kept(true), Some(if service == "claude" { "claude-expired" } else { "codex-expired" }).filter(|_| last.is_none())),
+        Fetched::Unreadable => (None, Some(service)),
+    }
+}
+
 /// A service's limits as saved earlier, at now: a window whose reset has passed starts over.
 pub fn aged(limits: &Value, now: i64) -> Value {
     let mut limits = limits.clone();
@@ -412,6 +448,35 @@ mod tests {
         assert_eq!(now["windows"][0]["used"], 0.0);
         assert!(now["windows"][0]["resetsAt"].is_null());
         assert_eq!(now["windows"][1]["used"], 56.0);
+    }
+
+    #[test]
+    fn the_sign_in_that_runs_out_last_is_used() {
+        let sign_in = |token: &str, at: Option<i64>| json!({ "accessToken": token, "expiresAt": at });
+        assert_eq!(newest(vec![sign_in("old", Some(1)), sign_in("new", Some(2))]).unwrap()["accessToken"], "new");
+        assert_eq!(newest(vec![sign_in("endless", None), sign_in("new", Some(2))]).unwrap()["accessToken"], "endless");
+        assert_eq!(newest(vec![sign_in("first", Some(2)), sign_in("second", Some(2))]).unwrap()["accessToken"], "first");
+        assert!(newest(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn limits_not_read_this_time_keep_when_they_were() {
+        let (read, _) = shown("claude", Fetched::Limits(json!({ "service": "claude", "windows": [{ "used": 40.0, "resetsAt": 3_000 }] })), None, None, 1_000);
+        let read = read.unwrap();
+        assert_eq!(read["at"], 1_000);
+        // The sign-in ran out: the same numbers, said to be old; a passing error after that changes neither.
+        let (old, _) = shown("claude", Fetched::Expired, Some(&read), None, 2_000);
+        let (old, note) = shown("claude", Fetched::Failed, old.as_ref(), None, 2_500);
+        let old = old.unwrap();
+        assert_eq!((&old["at"], &old["expired"], &old["windows"][0]["used"], note), (&json!(1_000), &json!(true), &json!(40.0), None));
+        // Past its reset the window starts over, and the next answer clears the rest.
+        assert_eq!(shown("claude", Fetched::Failed, Some(&old), None, 4_000).0.unwrap()["windows"][0]["used"], 0.0);
+        let (again, _) = shown("claude", Fetched::Limits(json!({ "windows": [] })), Some(&old), None, 5_000);
+        assert!(again.unwrap()["expired"].is_null());
+        // Never read: the panel says why instead of showing nothing.
+        assert_eq!(shown("claude", Fetched::Expired, None, None, 1_000), (None, Some("claude-expired")));
+        assert_eq!(shown("codex", Fetched::Failed, None, Some("codex-expired"), 1_000), (None, Some("codex-expired")));
+        assert_eq!(shown("claude", Fetched::Missing, Some(&old), None, 1_000), (None, None));
     }
 
     #[test]
