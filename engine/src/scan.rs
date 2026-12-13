@@ -647,14 +647,25 @@ struct LogFile {
 }
 
 /// Files under root (any depth) ending in .jsonl or .jsonl.zst, modified since modified_after.
+/// Linked folders are read too, as people keep projects on another disk or share them between accounts that way; each
+/// link's target once, so a link back to a folder above ends.
 fn jsonl_files(root: &Path, modified_after: i64, provider: &'static str, found: &mut Vec<LogFile>) {
+    let mut entered = fs::canonicalize(root).into_iter().collect();
+    jsonl_files_in(root, modified_after, provider, found, &mut entered);
+}
+
+fn jsonl_files_in(root: &Path, modified_after: i64, provider: &'static str, found: &mut Vec<LogFile>, entered: &mut HashSet<PathBuf>) {
     let Ok(entries) = fs::read_dir(root) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(kind) = entry.file_type() else { continue };
         let name = entry.file_name().to_string_lossy().into_owned();
-        if kind.is_dir() {
-            jsonl_files(&path, modified_after, provider, found);
+        let linked = kind.is_symlink() && path.is_dir();
+        if linked && !fs::canonicalize(&path).is_ok_and(|target| entered.insert(target)) {
+            continue;
+        }
+        if kind.is_dir() || linked {
+            jsonl_files_in(&path, modified_after, provider, found, entered);
         } else if name.ends_with(".jsonl") || name.ends_with(".jsonl.zst") {
             if let Ok(info) = fs::metadata(&path) {
                 if modified_ms(&info) >= modified_after {
@@ -667,7 +678,7 @@ fn jsonl_files(root: &Path, modified_after: i64, provider: &'static str, found: 
 
 fn subfolders(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
-    entries.flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).map(|entry| entry.path()).collect()
+    entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect()
 }
 
 fn entry_names(dir: &Path) -> Vec<String> {
@@ -1170,4 +1181,37 @@ pub fn scan() -> io::Result<ScanResult> {
 
     let commits = read_commits(&ledger.repos, &since_day);
     Ok(ScanResult { days: totals_per_day(&ledger, &since_day, commits), device_id: load_device_id()?, pending_files, folders })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("lot-engine-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn logs_in_linked_folders_are_found_and_a_link_back_ends() {
+        let base = folder("links");
+        let root = base.join("projects");
+        for place in [root.join("plain"), base.join("elsewhere")] {
+            fs::create_dir_all(&place).unwrap();
+            fs::write(place.join("log.jsonl"), "{}").unwrap();
+        }
+        symlink(base.join("elsewhere"), root.join("linked")).unwrap();
+        symlink(&root, root.join("plain").join("back")).unwrap();
+        symlink(base.join("gone"), root.join("broken")).unwrap();
+        let mut found = Vec::new();
+        jsonl_files(&root, 0, "claude", &mut found);
+        let mut paths: Vec<_> = found.iter().map(|file| Path::new(&file.path).strip_prefix(&root).unwrap().display().to_string()).collect();
+        paths.sort();
+        assert_eq!(paths, ["linked/log.jsonl", "plain/log.jsonl"]);
+        assert_eq!(subfolders(&root).len(), 2);
+        fs::remove_dir_all(base).unwrap();
+    }
 }
