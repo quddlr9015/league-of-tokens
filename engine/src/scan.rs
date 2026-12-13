@@ -1,5 +1,5 @@
 //! Reads the usage logs AI coding tools keep on this machine (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code
-//! and Aside) and git history, and totals them per UTC day. It keeps the ledger file and keys of the TypeScript engine
+//! and Aside) and git history, and totals them per local day. It keeps the ledger file and keys of the TypeScript engine
 //! it replaces, so an update picks up where the last scan stopped.
 use crate::pricing::{model_maker, Maker};
 use base64::Engine;
@@ -576,35 +576,62 @@ fn modified_ms(metadata: &fs::Metadata) -> i64 {
     metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
 }
 
-/// OpenCode keeps every message in a SQLite database; assistant messages carry modelID and
+/// A message OpenCode keeps, read by one of OPENCODE_TABLES: its id, model, time, working folder and tokens.
+type OpencodeRow = [rusqlite::types::Value; 5];
+
+/// Where OpenCode keeps its messages: version 1 in message, version 2 in session_message, where a compaction carries
+/// tokens of its own. Moving to version 2 keeps the old table and the messages' ids, so one in both counts once.
+const OPENCODE_TABLES: [(&str, &str); 2] = [
+    (
+        "message",
+        "SELECT id, json_extract(data, '$.modelID'), json_extract(data, '$.time.created'), json_extract(data, '$.path.cwd'), \
+         json_extract(data, '$.tokens') FROM message \
+         WHERE time_created >= ?1 AND json_valid(data) AND json_extract(data, '$.role') = 'assistant'",
+    ),
+    (
+        "session_message",
+        "SELECT id, json_extract(data, '$.model.id'), time_created, \
+         (SELECT directory FROM session_v2 WHERE session_v2.id = session_message.session_id), json_extract(data, '$.tokens') \
+         FROM session_message WHERE time_created >= ?1 AND type IN ('assistant', 'compaction') AND json_valid(data)",
+    ),
+];
+
+fn opencode_rows(database: &Path, modified_after: i64) -> rusqlite::Result<Vec<OpencodeRow>> {
+    let mut connection = rusqlite::Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    connection.busy_timeout(Duration::from_secs(2))?;
+    // Both tables as of one moment, as OpenCode may be moving messages between them.
+    let snapshot = connection.transaction()?;
+    let mut found = Vec::new();
+    for (table, query) in OPENCODE_TABLES {
+        if !snapshot.table_exists(None, table)? {
+            continue;
+        }
+        let mut statement = snapshot.prepare(query)?;
+        let rows = statement.query_map([modified_after], |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?]))?;
+        for row in rows {
+            found.push(row?);
+        }
+    }
+    Ok(found)
+}
+
+/// OpenCode keeps every message in a SQLite database; assistant messages carry a model and
 /// tokens: { input, output, reasoning, cache: { read, write } }, with input excluding the cache.
 /// It is read only when the database (or its write-ahead log) changed since the last scan.
-fn read_opencode(ledger: &mut Ledger, modified_after: i64, cwds: &mut HashSet<String>) {
-    let data_home = env("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("share"));
-    let database = data_home.join("opencode").join("opencode.db");
+fn read_opencode(database: &Path, ledger: &mut Ledger, modified_after: i64, cwds: &mut HashSet<String>) {
     let signature_of = |path: PathBuf| fs::metadata(path).map(|info| format!("{}:{}", info.len(), modified_ms(&info))).unwrap_or_default();
-    let main = signature_of(database.clone());
+    let main = signature_of(database.to_path_buf());
     if main.is_empty() {
         return;
     }
     let signature = format!("{}|{}", main, signature_of(PathBuf::from(format!("{}-wal", database.display()))));
-    let key = format!("opencode:{}", database.display());
+    // "opencode:" was the key while only version 1's table was read, so a database known by it is read again.
+    ledger.sources.remove(&format!("opencode:{}", database.display()));
+    let key = format!("opencode2:{}", database.display());
     if ledger.sources.get(&key) == Some(&signature) {
         return;
     }
-    let query = format!(
-        "SELECT id, json_extract(data, '$.modelID') AS model, json_extract(data, '$.time.created') AS created, \
-         json_extract(data, '$.path.cwd') AS cwd, json_extract(data, '$.tokens') AS tokens FROM message \
-         WHERE json_extract(data, '$.role') = 'assistant' AND time_created >= {modified_after}"
-    );
-    let read = || -> rusqlite::Result<Vec<[rusqlite::types::Value; 5]>> {
-        let connection = rusqlite::Connection::open_with_flags(&database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        connection.busy_timeout(Duration::from_secs(2))?;
-        let mut statement = connection.prepare(&query)?;
-        let rows = statement.query_map([], |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?]))?;
-        rows.collect()
-    };
-    let Ok(rows) = read() else { return };
+    let Ok(rows) = opencode_rows(database, modified_after) else { return };
     use rusqlite::types::Value as Sql;
     let text = |value: &Sql| match value {
         Sql::Text(text) => Some(text.clone()),
@@ -964,13 +991,53 @@ fn read_commits(git_dirs: &[String], since_day: &str) -> BTreeMap<String, Vec<St
 }
 
 
-fn load_ledger() -> Ledger {
-    let saved = fs::read(state_dir().join("ledger.json")).ok().and_then(|bytes| serde_json::from_slice::<Ledger>(&bytes).ok());
+/// The ledger as last saved, or an empty one on a first scan. It holds usage whose logs are gone (Claude Code deletes
+/// its logs after a month), so a damaged one is put aside and its daily copy used, and one that cannot be read right now
+/// stops the scan rather than being written over.
+fn load_ledger(state: &Path) -> io::Result<Ledger> {
+    let path = state.join("ledger.json");
+    let copy = state.join("ledger.backup.json");
+    let from_copy = || fs::read(&copy).ok().and_then(|bytes| parse_ledger(&bytes));
+    let saved = match fs::read(&path) {
+        // Missing also when the app was stopped between putting a damaged one aside and saving again.
+        Err(failure) if failure.kind() == io::ErrorKind::NotFound => from_copy(),
+        Err(failure) => return Err(failure),
+        Ok(bytes) => match parse_ledger(&bytes) {
+            Some(ledger) => {
+                copy_daily(&path, &copy);
+                Some(ledger)
+            }
+            None => {
+                fs::rename(&path, state.join("ledger.damaged.json"))?;
+                from_copy()
+            }
+        },
+    };
     // Ledgers from before kept UTC days, so they are read again from the start into local days.
     let mut ledger = saved.filter(|ledger| ledger.days == LOCAL_DAYS).unwrap_or_default();
     ledger.days = LOCAL_DAYS.to_string();
     shorten_codex_keys(&mut ledger);
-    ledger
+    Ok(ledger)
+}
+
+/// Keeps a copy of a ledger that was just read well, a day old at most. Without one the scan goes on all the same.
+fn copy_daily(path: &Path, copy: &Path) {
+    let recent = fs::metadata(copy).and_then(|info| info.modified()).is_ok_and(|at| at.elapsed().unwrap_or_default() < Duration::from_secs(24 * 60 * 60));
+    if recent {
+        return;
+    }
+    // A copy keeps the original's time on some systems; the copy's age counts from now.
+    let temporary = copy.with_extension("json.tmp");
+    let copied = fs::copy(path, &temporary)
+        .and_then(|_| File::options().write(true).open(&temporary)?.set_modified(SystemTime::now()))
+        .and_then(|_| fs::rename(&temporary, copy));
+    if let Err(failure) = copied {
+        eprintln!("ledger copy: {failure}");
+    }
+}
+
+fn parse_ledger(bytes: &[u8]) -> Option<Ledger> {
+    serde_json::from_slice(bytes).ok()
 }
 
 /// The ledger's days are the computer's local days, and it counts skills: one from before either is read again.
@@ -993,14 +1060,17 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path)?.write_all(bytes)
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    // On the disk before it takes the old one's place, so a power cut leaves one of the two whole.
+    file.sync_all()
 }
 
 /// Written to a temporary file and renamed over the old one, so an interrupted save leaves the last good ledger.
-fn save_ledger(ledger: &Ledger) -> io::Result<()> {
-    let temporary = state_dir().join("ledger.json.tmp");
+fn save_ledger(state: &Path, ledger: &Ledger) -> io::Result<()> {
+    let temporary = state.join("ledger.json.tmp");
     write_private(&temporary, &serde_json::to_vec(ledger)?)?;
-    fs::rename(temporary, state_dir().join("ledger.json"))
+    fs::rename(temporary, state.join("ledger.json"))
 }
 
 pub fn load_device_id() -> io::Result<String> {
@@ -1077,7 +1147,7 @@ pub fn scan() -> io::Result<ScanResult> {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&state, fs::Permissions::from_mode(0o700));
     }
-    let mut ledger = load_ledger();
+    let mut ledger = load_ledger(&state)?;
     let now = now_ms();
     let since_day = local_day(now - WINDOW_DAYS * DAY_MS);
     let modified_after = now - (WINDOW_DAYS + 1) * DAY_MS;
@@ -1161,10 +1231,11 @@ pub fn scan() -> io::Result<ScanResult> {
             finished += 1;
         }
         if index + 1 < batches.len() {
-            save_ledger(&ledger)?;
+            save_ledger(&state, &ledger)?;
         }
     }
-    read_opencode(&mut ledger, modified_after, &mut cwds);
+    let data_home = env("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("share"));
+    read_opencode(&data_home.join("opencode").join("opencode.db"), &mut ledger, modified_after, &mut cwds);
     // The folders worked in since the last scan, which now reads only new lines, are few, and finding their repositories is quick.
     let mut repos: Vec<String> = ledger.repos.iter().cloned().chain(git_dirs_of(&cwds)).collect::<HashSet<_>>().into_iter().collect();
     repos.sort();
@@ -1186,7 +1257,7 @@ pub fn scan() -> io::Result<ScanResult> {
     ledger.rows.retain(|_, row| row.0 >= keep_day);
     ledger.skills.retain(|_, (day, _)| day.as_str() >= keep_day.as_str());
 
-    save_ledger(&ledger)?;
+    save_ledger(&state, &ledger)?;
 
     let commits = read_commits(&ledger.repos, &since_day);
     Ok(ScanResult { days: totals_per_day(&ledger, &since_day, commits), device_id: load_device_id()?, pending_files, folders })
@@ -1222,5 +1293,99 @@ mod tests {
         assert_eq!(paths, ["linked/log.jsonl", "plain/log.jsonl"]);
         assert_eq!(subfolders(&root).len(), 2);
         fs::remove_dir_all(base).unwrap();
+    }
+
+    fn ledger_with(tokens: i64) -> Ledger {
+        let mut ledger = Ledger { days: LOCAL_DAYS.to_string(), ..Default::default() };
+        ledger.rows.insert("c|old|".into(), ("2026-11-10".into(), "claude".into(), "claude-opus-5-5".into(), 0, tokens, 0, 0, 0, 0, tokens));
+        ledger
+    }
+
+    #[test]
+    fn a_damaged_ledger_comes_back_from_its_copy() {
+        let state = folder("ledger");
+        assert!(load_ledger(&state).unwrap().rows.is_empty());
+        save_ledger(&state, &ledger_with(1_000)).unwrap();
+        load_ledger(&state).unwrap();
+        // Cut short, as by a full disk or a power cut: the logs behind its rows may be gone by now.
+        fs::write(state.join("ledger.json"), "{\"rows\":{").unwrap();
+        assert_eq!(load_ledger(&state).unwrap().rows["c|old|"].9, 1_000);
+        // The damaged one is put aside, and is no reason to replace the copy.
+        assert_eq!(fs::read_to_string(state.join("ledger.damaged.json")).unwrap(), "{\"rows\":{");
+        assert_eq!(load_ledger(&state).unwrap().rows["c|old|"].9, 1_000);
+        fs::remove_dir_all(&state).unwrap();
+    }
+
+    #[test]
+    fn a_ledger_that_cannot_be_read_now_is_not_replaced() {
+        let state = folder("locked");
+        // A folder in its place fails to read as a locked file would.
+        fs::create_dir(state.join("ledger.json")).unwrap();
+        assert!(load_ledger(&state).is_err());
+        fs::remove_dir_all(&state).unwrap();
+    }
+
+    #[test]
+    fn the_copy_is_taken_anew_once_a_day() {
+        let state = folder("copy");
+        let copied = |state: &Path| parse_ledger(&fs::read(state.join("ledger.backup.json")).unwrap()).unwrap().rows["c|old|"].9;
+        save_ledger(&state, &ledger_with(1)).unwrap();
+        load_ledger(&state).unwrap();
+        save_ledger(&state, &ledger_with(2)).unwrap();
+        load_ledger(&state).unwrap();
+        assert_eq!(copied(&state), 1);
+        let yesterday = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
+        File::options().write(true).open(state.join("ledger.backup.json")).unwrap().set_modified(yesterday).unwrap();
+        load_ledger(&state).unwrap();
+        assert_eq!(copied(&state), 2);
+        fs::remove_dir_all(&state).unwrap();
+    }
+
+    /// An OpenCode database: version 1 keeps its messages in message, version 2 in session_message.
+    fn opencode(path: &Path, first: &[(&str, i64)], second: Option<&[(&str, &str, i64)]>) {
+        let database = rusqlite::Connection::open(path).unwrap();
+        let tokens = |input: i64| serde_json::json!({ "input": input, "output": 0, "reasoning": 0, "cache": { "read": 0, "write": 0 } });
+        let now = now_ms();
+        if !first.is_empty() {
+            database.execute_batch("CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT)").unwrap();
+        }
+        for (id, input) in first {
+            let data = serde_json::json!({ "role": "assistant", "modelID": "gpt-6.1-sol", "path": { "cwd": "/first" }, "time": { "created": now }, "tokens": tokens(*input) });
+            database.execute("INSERT INTO message VALUES (?1, 's', ?2, ?3)", (id, now, data.to_string())).unwrap();
+        }
+        let Some(second) = second else { return };
+        database.execute_batch("CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, time_created INTEGER, data TEXT); CREATE TABLE session_v2 (id TEXT, directory TEXT); INSERT INTO session_v2 VALUES ('s', '/second')").unwrap();
+        for (id, kind, input) in second {
+            let data = serde_json::json!({ "model": { "providerID": "openai", "id": "gpt-6.1-sol" }, "time": { "created": now }, "tokens": tokens(*input) });
+            database.execute("INSERT INTO session_message VALUES (?1, 's', ?2, ?3, ?4)", (id, kind, now, data.to_string())).unwrap();
+        }
+    }
+
+    #[test]
+    fn opencode_is_counted_from_both_of_its_versions() {
+        let base = folder("opencode");
+        let read = |name: &str, ledger: &mut Ledger| {
+            let mut cwds = HashSet::new();
+            read_opencode(&base.join(name), ledger, 0, &mut cwds);
+            let mut cwds: Vec<String> = cwds.into_iter().collect();
+            cwds.sort();
+            (ledger.rows.values().map(|row| row.9).sum::<i64>(), cwds.join(","))
+        };
+        opencode(&base.join("first.db"), &[("m1", 1_000)], None);
+        assert_eq!(read("first.db", &mut Ledger::default()), (1_000, "/first".into()));
+        // Moved to version 2: what was there is in both tables and counts once.
+        opencode(&base.join("moved.db"), &[("m1", 1_000)], Some(&[("m1", "assistant", 1_000), ("m2", "assistant", 5_000), ("m3", "compaction", 300), ("m4", "user", 70)]));
+        let mut ledger = Ledger::default();
+        assert_eq!(read("moved.db", &mut ledger), (6_300, "/first,/second".into()));
+        // Installed as version 2, without the old table.
+        opencode(&base.join("second.db"), &[], Some(&[("m5", "assistant", 40)]));
+        assert_eq!(read("second.db", &mut Ledger::default()), (40, "/second".into()));
+        // A database read by a version that knew only the old table is read again, though it has not changed.
+        let key = format!("opencode:{}", base.join("moved.db").display());
+        let signature = ledger.sources.values().next().unwrap().clone();
+        let mut before = Ledger { sources: HashMap::from([(key, signature)]), ..Default::default() };
+        assert_eq!(read("moved.db", &mut before).0, 6_300);
+        assert_eq!(before.sources.len(), 1);
+        fs::remove_dir_all(&base).unwrap();
     }
 }
