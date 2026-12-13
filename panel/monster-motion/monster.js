@@ -7,7 +7,8 @@
 //
 // The element gets a canvas and the class tm-ready once every part has loaded; if anything fails the promise
 // rejects and the element is left as it was, so the still picture behind it stays.
-// It draws at most 30 times a second, and not at all while the window is hidden, out of view or out of focus.
+// It draws 30 times a second while something happens (the pointer moves, a blink, a laugh), about 10 times a second
+// while it only breathes and sways, and not at all while the window is hidden, out of view or out of focus.
 
 // How far things move, in rig units and degrees. A rig may override any of these under "motion".
 var MOTION = {
@@ -26,6 +27,7 @@ var MOTION = {
 };
 
 var FRAME_MS = 1000 / 30;
+var CALM_MS = 100; // between frames while it only breathes and sways: the steps are under a pixel
 
 var reduced = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 
@@ -81,7 +83,8 @@ function start(el, rig) {
 
   var px = 1; // canvas pixels per rig unit
   var s = { lx: 0, ly: 0, tx: 0, ty: 0, press: 0, bounce: 0, bounceV: 0, blink: 0, held: false, heldAt: -10, t: 0 };
-  var nextBlink = 1.5, blinkAt = -1, lastSeen = -10, last = 0, frame = 0, visible = true, laughUntil = -1;
+  var nextBlink = 1.5, blinkAt = -1, lastSeen = -10, last = 0, frame = 0, rest = 0, visible = true, laughUntil = -1;
+  var calm = false; // the frame being waited for is a slow one
 
   function resize() {
     var w = el.clientWidth, h = el.clientHeight;
@@ -222,7 +225,7 @@ function start(el, rig) {
   function tick(now) {
     frame = 0;
     if (now - last < FRAME_MS - 2) return run(true); // the display is faster than the monster needs
-    var dt = Math.min((now - last) / 1000, 0.05);
+    var dt = Math.min((now - last) / 1000, calm ? 0.15 : 0.05);
     last = now;
     s.t += dt;
     // With no pointer for a while the monster looks ahead again and sways a little.
@@ -243,16 +246,27 @@ function start(el, rig) {
       if (b >= 1) { blinkAt = -1; nextBlink = s.t + 2.2 + Math.random() * 4; }
     }
     draw();
+    // Smooth while it follows the pointer (and turns back after it), blinks, laughs or settles; slow otherwise.
+    calm = s.t - lastSeen > 4 && !want && s.press < 0.01 && Math.abs(s.bounce) < 0.01 && Math.abs(s.bounceV) < 0.05 && blinkAt < 0;
     run(true);
   }
 
   // Asleep when nobody can see it: hidden window, scrolled or switched away, or the window out of focus
   // with no pointer over it lately.
   function run(keepClock) {
-    if (frame || reduced.matches || !visible || document.hidden || !el.isConnected) return;
+    if (keepClock !== true && rest) { // something happened during a slow wait: draw now
+      clearTimeout(rest);
+      rest = 0;
+      calm = false;
+    }
+    if (frame || rest || reduced.matches || !visible || document.hidden || !el.isConnected) return;
     if (!document.hasFocus() && s.t - lastSeen > 3) return;
-    if (keepClock !== true) last = performance.now() - FRAME_MS;
-    frame = requestAnimationFrame(tick);
+    if (keepClock !== true) {
+      last = performance.now() - FRAME_MS;
+      calm = false;
+    }
+    if (calm) rest = setTimeout(function () { rest = 0; frame = requestAnimationFrame(tick); }, CALM_MS - 1000 / 60);
+    else frame = requestAnimationFrame(tick);
   }
 
   function look(e) {
@@ -269,7 +283,7 @@ function start(el, rig) {
   function up() { if (s.held) { s.held = false; s.heldAt = Math.max(s.heldAt, s.t - 0.45); } }
   function key(e) {
     if (e.key !== " " && e.key !== "Enter") return;
-    if (e.type === "keydown") { if (e.key === " ") e.preventDefault(); s.held = true; s.heldAt = s.t; }
+    if (e.type === "keydown") { if (e.key === " ") e.preventDefault(); s.held = true; s.heldAt = s.t; run(); }
     else up();
   }
 
@@ -296,7 +310,8 @@ function start(el, rig) {
   var onReduce = function () {
     if (reduced.matches) { // a still picture: looking ahead, mouth shut
       cancelAnimationFrame(frame);
-      frame = 0;
+      clearTimeout(rest);
+      frame = rest = 0;
       s.lx = s.ly = s.press = s.bounce = s.bounceV = s.blink = 0;
       s.held = false;
       draw();

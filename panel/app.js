@@ -656,11 +656,9 @@ const monsterPicture = (index, className = 'monster-me') => '<span class="' + cl
   '<img class="blink" src="skins/monster/' + index + '-blink.png" alt=""></span>'
 
 /**
- * EXPERIMENT (branch monster-motion-experiment): the partner in the room moves. It looks at the pointer, breathes,
- * blinks, laughs when clicked and when today's tokens go up. Set MONSTER_MOTION to false for the still pictures.
- * Only monsters with a rig move (monster-motion/rigs/<name>.js); the others keep their pictures.
+ * The partner in the room moves: it looks at the pointer, breathes, blinks, laughs when clicked and when today's
+ * tokens go up. Only monsters with a rig move (monster-motion/rigs/<name>.js); the others keep their pictures.
  */
-const MONSTER_MOTION = true
 const MOVING_MONSTERS = { 3: 'green' }
 /** One moving monster per rig name: { host, monster } once loaded, false after a failure, a promise while loading. */
 const movingMonsters = {}
@@ -714,7 +712,7 @@ function monsterStage(overview) {
   const past = overview.recent.slice(0, -1).map((day) => Object.values(day.families).reduce((total, usage) => total + usage.tokens, 0)).filter((amount) => amount > 0)
   const average = past.length ? past.reduce((sum, amount) => sum + amount, 0) / past.length : 0
   const full = average ? Math.round((overview.today.tokens / average) * 100) : null
-  const moving = MONSTER_MOTION && MOVING_MONSTERS[partner]
+  const moving = MOVING_MONSTERS[partner]
   const stage = '<section class="monster-stage">' + (moving ? monsterPicture(partner).replace('>', ' data-moving="' + moving + '">') : monsterPicture(partner)) +
     '<small class="monster-role">' + t.partnerLabel + '</small></section>'
   const belly = full === null ? '' : '<div class="belly" title="' + esc(t.bellyNote(tokens(average))) + '"><span>' + t.bellyTitle + '</span>' +
@@ -2660,7 +2658,7 @@ orca.plugin.on('overview.changed', (overview) => {
   if (previous?.account?.login !== overview.account?.login) forgetRecords(false)
   else if (previous?.uploadedAt !== overview.uploadedAt) forgetRecords()
   render()
-  // EXPERIMENT: the moving monster laughs when today's tokens go up.
+  // The moving monster laughs when today's tokens go up.
   if (previous && overview.today?.tokens > previous.today?.tokens) monsterLaugh()
   sendPartner()
   if (previous?.account?.login !== overview.account?.login || previous?.uploadedAt !== overview.uploadedAt) void loadBoard()
