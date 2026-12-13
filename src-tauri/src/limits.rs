@@ -8,11 +8,11 @@
 //! resetsAt is in milliseconds, or null when the window has not started.
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The services in the order the menu bar and the Usage tab show them.
 pub const SERVICES: [&str; 3] = ["claude", "codex", "antigravity"];
@@ -32,23 +32,25 @@ pub enum Fetched {
     Missing,
     /// The service did not answer this time (network, rate limit), or was not asked: the limits seen last keep showing.
     Failed,
+    /// The service said to wait this many seconds before asking again (HTTP 429); otherwise as Failed.
+    Busy(i64),
     /// The sign-in here ran out; its tool renews it the next time it runs. The limits seen last keep showing, with that said.
     Expired,
     /// The service is signed in, but keeps its sign-in where this app does not read it: the panel says so instead.
     Unreadable,
 }
 
-/// Asks every service at once; Antigravity only when antigravity is set. log_places carries CLAUDE_CONFIG_DIR and
-/// CODEX_HOME from the login shell.
-pub fn fetch_all(log_places: &BTreeMap<String, String>, antigravity: bool) -> Vec<(&'static str, Fetched)> {
+/// Asks every service at once, except those waiting (Fetched::Busy); Antigravity only when antigravity is set.
+/// log_places carries CLAUDE_CONFIG_DIR and CODEX_HOME from the login shell.
+pub fn fetch_all(log_places: &BTreeMap<String, String>, antigravity: bool, waiting: &[&str]) -> Vec<(&'static str, Fetched)> {
     let place = |name: &str, default: &str| {
         log_places.get(name).map(PathBuf::from).or_else(|| std::env::var_os(name).map(PathBuf::from)).or_else(|| dirs::home_dir().map(|home| home.join(default)))
     };
     let (claude_home, codex_home) = (place("CLAUDE_CONFIG_DIR", ".claude"), place("CODEX_HOME", ".codex"));
     let custom_claude_home = log_places.contains_key("CLAUDE_CONFIG_DIR") || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
     thread::scope(|scope| {
-        let claude = scope.spawn(|| claude(claude_home.as_ref(), custom_claude_home));
-        let codex = scope.spawn(|| codex(codex_home.as_ref()));
+        let claude = scope.spawn(|| if waiting.contains(&"claude") { Fetched::Failed } else { claude(claude_home.as_ref(), custom_claude_home) });
+        let codex = scope.spawn(|| if waiting.contains(&"codex") { Fetched::Failed } else { codex(codex_home.as_ref()) });
         let antigravity = scope.spawn(move || if antigravity { self::antigravity() } else { Fetched::Failed });
         let joined = |handle: thread::ScopedJoinHandle<'_, Fetched>| handle.join().unwrap_or(Fetched::Failed);
         vec![("claude", joined(claude)), ("codex", joined(codex)), ("antigravity", joined(antigravity))]
@@ -65,12 +67,18 @@ fn time_ms(text: Option<&str>) -> Option<i64> {
     (ms > 0).then_some(ms)
 }
 
+/// How long a 429 asks to wait, in seconds: at least a minute, at most an hour, five minutes when it does not say.
+fn wait_of(retry_after: Option<&str>) -> i64 {
+    retry_after.and_then(|seconds| seconds.trim().parse::<i64>().ok()).unwrap_or(5 * 60).clamp(60, 60 * 60)
+}
+
 /// A request's reply: Missing for a refused sign-in, Failed for anything else that went wrong.
 fn get_json(call: ureq::Request) -> Result<Value, Fetched> {
     match call.call() {
         Ok(response) => response.into_json::<Value>().map_err(|_| Fetched::Failed),
         Err(ureq::Error::Status(401, _)) => Err(Fetched::Expired),
         Err(ureq::Error::Status(403, _)) => Err(Fetched::Missing),
+        Err(ureq::Error::Status(429, response)) => Err(Fetched::Busy(wait_of(response.header("retry-after")))),
         Err(_) => Err(Fetched::Failed),
     }
 }
@@ -87,22 +95,38 @@ fn claude_sign_in(home: Option<&PathBuf>, custom_home: bool) -> Option<Value> {
         // The service can hold more than one item; the one with claudeAiOauth is wanted.
         let user = std::env::var("USER").unwrap_or_default();
         for service in keychain_services(home.filter(|_| custom_home)) {
-            for account in [Some("unknown"), Some(user.as_str()), None] {
-                let mut security = Command::new("/usr/bin/security");
-                security.args(["find-generic-password", "-s", &service, "-w"]);
-                if let Some(account) = account {
-                    security.args(["-a", account]);
-                }
-                let Ok(output) = security.stderr(Stdio::null()).output() else { continue };
-                sign_ins.extend(output.status.success().then(|| claude_oauth(&String::from_utf8_lossy(&output.stdout))).flatten());
-            }
+            sign_ins = keychain_sign_ins(&service, &user);
             if !sign_ins.is_empty() {
                 break;
             }
         }
     }
     sign_ins.extend(home.and_then(|home| std::fs::read_to_string(home.join(".credentials.json")).ok()).and_then(|text| claude_oauth(&text)));
+    // A folder that only a shell alias names (CLAUDE_CONFIG_DIR=~/.claude-work claude) has its sign-in under its own name.
+    if sign_ins.is_empty() {
+        let user = std::env::var("USER").unwrap_or_default();
+        for folder in lot_engine::scan::claude_folders() {
+            if cfg!(target_os = "macos") {
+                sign_ins.extend(keychain_sign_ins(&folder_service(&folder), &user));
+            }
+            sign_ins.extend(std::fs::read_to_string(folder.join(".credentials.json")).ok().and_then(|text| claude_oauth(&text)));
+        }
+    }
     newest(sign_ins)
+}
+
+/// The sign-ins in one keychain service, whichever account they are under.
+fn keychain_sign_ins(service: &str, user: &str) -> Vec<Value> {
+    let read = |account: Option<&str>| {
+        let mut security = Command::new("/usr/bin/security");
+        security.args(["find-generic-password", "-s", service, "-w"]);
+        if let Some(account) = account {
+            security.args(["-a", account]);
+        }
+        let output = security.stderr(Stdio::null()).output().ok()?;
+        output.status.success().then(|| claude_oauth(&String::from_utf8_lossy(&output.stdout))).flatten()
+    };
+    [Some("unknown"), Some(user), None].into_iter().filter_map(read).collect()
 }
 
 /// The sign-in that runs out last, the first of equals; one without an end never runs out.
@@ -113,15 +137,14 @@ fn newest(sign_ins: Vec<Value>) -> Option<Value> {
 /// The keychain items to look in: for a CLAUDE_CONFIG_DIR folder, "Claude Code-credentials-" and the first 8 hex digits
 /// of the folder's SHA-256 first, then the plain one.
 fn keychain_services(custom_home: Option<&PathBuf>) -> Vec<String> {
+    custom_home.map(|home| folder_service(home)).into_iter().chain(["Claude Code-credentials".to_string()]).collect()
+}
+
+fn folder_service(folder: &Path) -> String {
     use sha2::{Digest, Sha256};
-    let mut services = Vec::new();
-    if let Some(home) = custom_home {
-        let digest = Sha256::digest(home.to_string_lossy().as_bytes());
-        let short: String = digest.iter().take(4).map(|byte| format!("{byte:02x}")).collect();
-        services.push(format!("Claude Code-credentials-{short}"));
-    }
-    services.push("Claude Code-credentials".to_string());
-    services
+    let digest = Sha256::digest(folder.to_string_lossy().as_bytes());
+    let short: String = digest.iter().take(4).map(|byte| format!("{byte:02x}")).collect();
+    format!("Claude Code-credentials-{short}")
 }
 
 /// The claudeAiOauth part of the stored sign-in. `security -w` prints the item in hex when it holds any non-ASCII
@@ -159,18 +182,8 @@ fn capitalized(word: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-fn claude(home: Option<&PathBuf>, custom_home: bool) -> Fetched {
-    let Some(sign_in) = claude_sign_in(home, custom_home) else { return Fetched::Missing };
-    // Claude Code renews its sign-in only while it runs.
-    if sign_in["expiresAt"].as_i64().is_some_and(|at| at <= chrono::Utc::now().timestamp_millis()) {
-        return Fetched::Expired;
-    }
-    let token = sign_in["accessToken"].as_str().unwrap_or_default();
-    let call = AGENT.get("https://api.anthropic.com/api/oauth/usage").set("authorization", &format!("Bearer {token}")).set("anthropic-beta", "oauth-2025-04-20");
-    let usage = match get_json(call) {
-        Ok(usage) => usage,
-        Err(fetched) => return fetched,
-    };
+/// The limits in a reply of the usage endpoint.
+fn claude_windows(usage: &Value) -> Vec<Value> {
     let mut windows = Vec::new();
     let mut add = |kind: &str, name: Option<&str>, part: &Value| {
         if let Some(used) = part["utilization"].as_f64() {
@@ -181,7 +194,16 @@ fn claude(home: Option<&PathBuf>, custom_home: bool) -> Fetched {
     add("week", None, &usage["seven_day"]);
     add("model", Some("Opus"), &usage["seven_day_opus"]);
     add("model", Some("Sonnet"), &usage["seven_day_sonnet"]);
-    // Newer per-model weekly limits come in a list instead.
+    // Newer replies list every limit instead: the shared ones by kind, the per-model ones by name.
+    for (listed, kind) in [("session", "session"), ("weekly_all", "week")] {
+        let limit = usage["limits"].as_array().into_iter().flatten().find(|limit| limit["kind"] == listed);
+        let known = windows.iter().any(|known: &Value| known["kind"] == kind);
+        if let (Some(limit), false) = (limit, known) {
+            if let Some(used) = limit["percent"].as_f64() {
+                windows.push(window(kind, None, None, used, time_ms(limit["resets_at"].as_str())));
+            }
+        }
+    }
     for limit in usage["limits"].as_array().into_iter().flatten() {
         let name = limit["scope"]["model"]["display_name"].as_str().map(str::trim).filter(|name| !name.is_empty());
         let known = windows.iter().any(|known| known["name"].as_str() == name);
@@ -189,10 +211,83 @@ fn claude(home: Option<&PathBuf>, custom_home: bool) -> Fetched {
             windows.push(window("model", Some(name), None, used, time_ms(limit["resets_at"].as_str())));
         }
     }
+    windows
+}
+
+fn claude(home: Option<&PathBuf>, custom_home: bool) -> Fetched {
+    let Some(mut sign_in) = claude_sign_in(home, custom_home) else { return Fetched::Missing };
+    let ran_out = |sign_in: &Value| sign_in["expiresAt"].as_i64().is_some_and(|at| at <= chrono::Utc::now().timestamp_millis());
+    // Claude Code renews its sign-in only while it runs, so it is run once for that.
+    if ran_out(&sign_in) {
+        let renewed = renewal_due() && claude_program().is_some_and(|program| renew_claude_sign_in(&program, home.filter(|_| custom_home), RENEWAL_WAIT));
+        match claude_sign_in(home, custom_home).filter(|found| renewed && !ran_out(found)) {
+            Some(found) => sign_in = found,
+            None => return Fetched::Expired,
+        }
+    }
+    let token = sign_in["accessToken"].as_str().unwrap_or_default();
+    let call = AGENT.get("https://api.anthropic.com/api/oauth/usage").set("authorization", &format!("Bearer {token}")).set("anthropic-beta", "oauth-2025-04-20");
+    let usage = match get_json(call) {
+        Ok(usage) => usage,
+        Err(fetched) => return fetched,
+    };
+    let windows = claude_windows(&usage);
     if windows.is_empty() {
         return Fetched::Missing;
     }
     Fetched::Limits(json!({ "service": "claude", "plan": claude_plan(&sign_in), "windows": windows }))
+}
+
+/// How long Claude Code is waited for while it renews its sign-in, and how often it is run for that at most.
+const RENEWAL_WAIT: Duration = Duration::from_secs(15);
+const RENEWAL_EVERY: Duration = Duration::from_secs(60 * 60);
+
+fn renewal_due() -> bool {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let due = last.is_none_or(|at| at.elapsed() >= RENEWAL_EVERY);
+    if due {
+        *last = Some(Instant::now());
+    }
+    due
+}
+
+/// The claude CLI: on the PATH, or where its installers and Homebrew put it.
+fn claude_program() -> Option<PathBuf> {
+    program(if cfg!(windows) { "claude.exe" } else { "claude" }, &[".local/bin", ".claude/local"])
+}
+
+/// Runs `claude auth status`, which starts no model and, when the sign-in ran out, renews and stores it as any run of
+/// Claude Code does. folder is its CLAUDE_CONFIG_DIR, when set. Whether it ended in time: it is never stopped, as a
+/// sign-in renewed but not yet stored would be lost.
+fn renew_claude_sign_in(program: &Path, folder: Option<&PathBuf>, wait: Duration) -> bool {
+    let mut claude = Command::new(program);
+    claude.args(["auth", "status", "--json"]).current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Some(folder) = folder {
+        claude.env("CLAUDE_CONFIG_DIR", folder);
+    }
+    // Installed with npm, it is a script that looks for node on the PATH, which an app started from the Finder lacks.
+    #[cfg(unix)]
+    {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let beside = program.parent().map(Path::to_path_buf).into_iter().chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+        claude.env("PATH", std::env::join_paths(std::env::split_paths(&path).chain(beside)).unwrap_or(path));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        claude.creation_flags(0x0800_0000);
+    }
+    let Ok(mut child) = claude.spawn() else { return false };
+    let started = Instant::now();
+    while started.elapsed() < wait {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    thread::spawn(move || child.wait());
+    false
 }
 
 // ---- Codex ----
@@ -279,16 +374,20 @@ fn agy_signed_out(error: &str) -> bool {
     ["sign in", "signing in", "sign-in", "log in", "login", "not eligible", "verify your account", "unauthenticated", "credentials"].iter().any(|word| error.contains(word))
 }
 
+/// A command line tool: on the PATH, in one of the folders at home given, or where Homebrew puts it.
+fn program(name: &str, at_home: &[&str]) -> Option<PathBuf> {
+    let on_path = std::env::var_os("PATH").map(|list| std::env::split_paths(&list).collect::<Vec<_>>()).unwrap_or_default();
+    let installed = dirs::home_dir().into_iter().flat_map(|home| at_home.iter().map(move |folder| home.join(folder)));
+    let homebrew = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
+    on_path.into_iter().chain(installed).chain(homebrew).map(|folder| folder.join(name)).find(|path| path.is_file())
+}
+
 /// The agy CLI: where ANTIGRAVITY_CLI_PATH says, on the PATH, or where its installer and Homebrew put it.
 fn agy_program() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("ANTIGRAVITY_CLI_PATH") {
         return Some(PathBuf::from(path)).filter(|path| path.is_file());
     }
-    let name = if cfg!(windows) { "agy.exe" } else { "agy" };
-    let on_path = std::env::var_os("PATH").map(|list| std::env::split_paths(&list).map(|folder| folder.join(name)).collect::<Vec<_>>()).unwrap_or_default();
-    let installed = dirs::home_dir().map(|home| home.join(".local/bin").join(name));
-    let homebrew = [PathBuf::from("/opt/homebrew/bin/agy"), PathBuf::from("/usr/local/bin/agy")];
-    on_path.into_iter().chain(installed).chain(homebrew).find(|path| path.is_file())
+    program(if cfg!(windows) { "agy.exe" } else { "agy" }, &[".local/bin"])
 }
 
 /// Runs agy's usage report (agy 1.1.11 and later), which asks Google without starting a model, and reads its groups.
@@ -317,7 +416,7 @@ fn antigravity() -> Fetched {
         agy.creation_flags(0x0800_0000);
     }
     let Ok(mut child) = agy.spawn() else { return Fetched::Failed };
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     while matches!(child.try_wait(), Ok(None)) && started.elapsed() < LIMIT {
         thread::sleep(Duration::from_millis(200));
     }
@@ -372,15 +471,22 @@ pub fn name(service: &str) -> &'static str {
 }
 
 /// The limits to show for a service after asking it at now, and the note the panel shows when there are none. last is
-/// what was shown before. Each keeps when it was read (at), so old numbers are never shown as new ones, and whether
+/// what was shown before; asked is false for a service left out this time. Each keeps when it was read (at), so old numbers are never shown as new ones, and whether
 /// only its tool's next run can renew them (expired).
-pub fn shown(service: &'static str, fetched: Fetched, last: Option<&Value>, note: Option<&'static str>, now: i64) -> (Option<Value>, Option<&'static str>) {
+pub fn shown(service: &'static str, fetched: Fetched, last: Option<&Value>, note: Option<&'static str>, asked: bool, now: i64) -> (Option<Value>, Option<&'static str>) {
     let kept = |expired: bool| {
         last.map(|last| {
             let mut limits = aged(last, now);
             limits["expired"] = json!(expired);
             limits
         })
+    };
+    // Asked and not answered, with nothing from before: said, as a subscription that shows nowhere looks like a fault.
+    let waiting = match (service, &fetched) {
+        (_, Fetched::Failed) if !asked => None,
+        ("claude", _) => Some("claude-waiting"),
+        ("codex", _) => Some("codex-waiting"),
+        _ => None,
     };
     match fetched {
         Fetched::Limits(mut found) => {
@@ -389,7 +495,7 @@ pub fn shown(service: &'static str, fetched: Fetched, last: Option<&Value>, note
         }
         Fetched::Missing => (None, None),
         // Not asked or no answer: what was known of the sign-in still holds.
-        Fetched::Failed => (kept(last.is_some_and(|last| last["expired"] == true)), note.filter(|_| last.is_none())),
+        Fetched::Failed | Fetched::Busy(_) => (kept(last.is_some_and(|last| last["expired"] == true)), note.or(waiting).filter(|_| last.is_none())),
         Fetched::Expired => (kept(true), Some(if service == "claude" { "claude-expired" } else { "codex-expired" }).filter(|_| last.is_none())),
         Fetched::Unreadable => (None, Some(service)),
     }
@@ -461,22 +567,70 @@ mod tests {
 
     #[test]
     fn limits_not_read_this_time_keep_when_they_were() {
-        let (read, _) = shown("claude", Fetched::Limits(json!({ "service": "claude", "windows": [{ "used": 40.0, "resetsAt": 3_000 }] })), None, None, 1_000);
+        let (read, _) = shown("claude", Fetched::Limits(json!({ "service": "claude", "windows": [{ "used": 40.0, "resetsAt": 3_000 }] })), None, None, true, 1_000);
         let read = read.unwrap();
         assert_eq!(read["at"], 1_000);
         // The sign-in ran out: the same numbers, said to be old; a passing error after that changes neither.
-        let (old, _) = shown("claude", Fetched::Expired, Some(&read), None, 2_000);
-        let (old, note) = shown("claude", Fetched::Failed, old.as_ref(), None, 2_500);
+        let (old, _) = shown("claude", Fetched::Expired, Some(&read), None, true, 2_000);
+        let (old, note) = shown("claude", Fetched::Failed, old.as_ref(), None, true, 2_500);
         let old = old.unwrap();
         assert_eq!((&old["at"], &old["expired"], &old["windows"][0]["used"], note), (&json!(1_000), &json!(true), &json!(40.0), None));
         // Past its reset the window starts over, and the next answer clears the rest.
-        assert_eq!(shown("claude", Fetched::Failed, Some(&old), None, 4_000).0.unwrap()["windows"][0]["used"], 0.0);
-        let (again, _) = shown("claude", Fetched::Limits(json!({ "windows": [] })), Some(&old), None, 5_000);
+        assert_eq!(shown("claude", Fetched::Failed, Some(&old), None, true, 4_000).0.unwrap()["windows"][0]["used"], 0.0);
+        let (again, _) = shown("claude", Fetched::Limits(json!({ "windows": [] })), Some(&old), None, true, 5_000);
         assert!(again.unwrap()["expired"].is_null());
         // Never read: the panel says why instead of showing nothing.
-        assert_eq!(shown("claude", Fetched::Expired, None, None, 1_000), (None, Some("claude-expired")));
-        assert_eq!(shown("codex", Fetched::Failed, None, Some("codex-expired"), 1_000), (None, Some("codex-expired")));
-        assert_eq!(shown("claude", Fetched::Missing, Some(&old), None, 1_000), (None, None));
+        assert_eq!(shown("claude", Fetched::Expired, None, None, true, 1_000), (None, Some("claude-expired")));
+        assert_eq!(shown("codex", Fetched::Failed, None, Some("codex-expired"), true, 1_000), (None, Some("codex-expired")));
+        assert_eq!(shown("claude", Fetched::Missing, Some(&old), None, true, 1_000), (None, None));
+        // No answer yet: said, unless the service was left out this time or older numbers are there.
+        assert_eq!(shown("claude", Fetched::Busy(60), None, None, true, 1_000), (None, Some("claude-waiting")));
+        assert_eq!(shown("antigravity", Fetched::Failed, None, None, false, 1_000), (None, None));
+        assert_eq!(shown("claude", Fetched::Busy(60), Some(&old), None, true, 2_000).1, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_is_run_to_renew_its_sign_in_and_never_stopped() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = std::env::temp_dir().join(format!("lot-renew-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("claude");
+        let script = |line: &str| {
+            std::fs::write(&program, format!("#!/bin/sh\n{line}\n")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script("echo \"$*\" > \"$CLAUDE_CONFIG_DIR/quick\"");
+        assert!(renew_claude_sign_in(&program, Some(&folder), Duration::from_secs(10)));
+        assert_eq!(std::fs::read_to_string(folder.join("quick")).unwrap(), "auth status --json\n");
+        // Slower than it is waited for, it still gets to store what it renewed.
+        script("sleep 1; echo stored > \"$CLAUDE_CONFIG_DIR/slow\"");
+        assert!(!renew_claude_sign_in(&program, Some(&folder), Duration::from_millis(200)));
+        assert!(!folder.join("slow").exists());
+        thread::sleep(Duration::from_secs(3));
+        assert!(folder.join("slow").exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn waits_as_long_as_a_busy_service_asks() {
+        assert_eq!([Some("90"), Some("5"), Some("999999"), Some("soon"), None].map(wait_of), [90, 60, 3600, 300, 300]);
+    }
+
+    #[test]
+    fn reads_claude_limits_in_either_form() {
+        let old = claude_windows(&json!({ "five_hour": { "utilization": 12.0, "resets_at": null }, "seven_day": { "utilization": 34.0, "resets_at": "2026-12-19T20:00:00Z" } }));
+        let listed = json!([
+            { "kind": "session", "percent": 12, "resets_at": null },
+            { "kind": "weekly_all", "percent": 34, "resets_at": "2026-12-19T20:00:00Z" },
+            { "kind": "weekly_scoped", "percent": 5, "resets_at": null, "scope": { "model": { "display_name": "Fable" } } },
+            { "kind": "weekly_scoped", "percent": null, "scope": null }
+        ]);
+        let new = claude_windows(&json!({ "five_hour": null, "seven_day": null, "limits": listed }));
+        assert_eq!(new[..2], old[..]);
+        assert_eq!((new.len(), &new[2]["name"]), (3, &json!("Fable")));
+        // Both forms at once, as replies come now: each limit once.
+        assert_eq!(claude_windows(&json!({ "seven_day": { "utilization": 34.0 }, "limits": listed })).len(), 3);
     }
 
     #[test]

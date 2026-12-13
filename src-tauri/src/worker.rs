@@ -104,8 +104,10 @@ struct State {
     avatar_order: VecDeque<String>,
     /// Each service's subscription limits (limits.rs), in limits::SERVICES order, when it was last asked, and whether it is being asked.
     limits: Vec<Value>,
-    /// Services signed in here whose limits cannot be shown, and why (limits::shown): "codex", or "codex-expired".
+    /// Services signed in here whose limits cannot be shown, and why (limits::shown): "codex", "codex-expired" or "codex-waiting".
     limit_notes: Vec<&'static str>,
+    /// Until when a service asked not to be asked (limits::Fetched::Busy).
+    limits_wait: BTreeMap<&'static str, i64>,
     limits_at: Option<i64>,
     antigravity_at: Option<i64>,
     limits_fetching: bool,
@@ -323,6 +325,7 @@ impl Worker {
                 avatar_order: VecDeque::new(),
                 limits: Vec::new(),
                 limit_notes: Vec::new(),
+                limits_wait: BTreeMap::new(),
                 limits_at: None,
                 antigravity_at: None,
                 limits_fetching: false,
@@ -459,7 +462,9 @@ impl Worker {
             state.antigravity_at.is_none_or(|at| now_ms() - at >= ANTIGRAVITY_MAX_AGE_MS)
         };
         let log_places = self.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        let fetched = crate::limits::fetch_all(&log_places, antigravity);
+        // A service that said to wait is left alone until then, however often the window opens.
+        let waiting: Vec<&str> = self.lock().limits_wait.iter().filter(|(_, until)| **until > now_ms()).map(|(service, _)| *service).collect();
+        let fetched = crate::limits::fetch_all(&log_places, antigravity, &waiting);
         let stored = self.storage.get(LIMITS_SEEN_KEY);
         {
             let mut state = self.lock();
@@ -471,16 +476,20 @@ impl Worker {
             if antigravity {
                 state.antigravity_at = Some(now_ms());
             }
-            let (mut limits, mut notes) = (Vec::new(), Vec::new());
+            let (mut limits, mut notes, mut waits) = (Vec::new(), Vec::new(), Vec::new());
             for (service, result) in fetched {
                 let seen = state.limits.iter().find(|seen| seen["service"] == service);
                 let last = seen.or_else(|| stored.as_array()?.iter().find(|saved| saved["service"] == service));
                 let noted = state.limit_notes.iter().copied().find(|note| note.split('-').next() == Some(service));
-                let (known, note) = crate::limits::shown(service, result, last, noted, now_ms());
+                let asked = !waiting.contains(&service) && (service != "antigravity" || antigravity);
+                let wait = if let crate::limits::Fetched::Busy(seconds) = result { Some(now_ms() + seconds * 1000) } else { None };
+                let (known, note) = crate::limits::shown(service, result, last, noted, asked, now_ms());
                 notes.extend(note);
                 limits.extend(known);
+                waits.extend(wait.map(|until| (service, until)));
             }
             state.limits = limits;
+            state.limits_wait.extend(waits);
             state.limit_notes = notes;
             state.limits_at = Some(now_ms());
             state.limits_fetching = false;

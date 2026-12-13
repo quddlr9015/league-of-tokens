@@ -609,11 +609,11 @@ function limitsCard(overview) {
     return '<div class="limit"><div class="limit-head">' + logo(logoId, 16) + '<strong>' + name + '</strong>' +
       (service.plan ? '<small>' + esc(service.plan) + '</small>' : '') + reset + '</div>' + bars + staleNote(service, name, now) + '</div>'
   }).join('') + notes.map((id) => {
-    // "codex", or "codex-expired" when its sign-in ran out before its limits were ever read.
-    const [service, expired] = id.split('-')
+    // "codex", or with why its limits were never read: "codex-expired" (its sign-in ran out), "codex-waiting" (no answer yet).
+    const [service, why] = id.split('-')
     const [, name, logoId] = SERVICES.find(([known]) => known === service)
     return '<div class="limit"><div class="limit-head">' + logo(logoId, 16) + '<strong>' + name + '</strong></div>' +
-      '<p class="limit-note">' + esc(expired ? t.limitExpired(toolName(service, name)) : t.limitUnreadable[service] ?? '') + '</p></div>'
+      '<p class="limit-note">' + esc(why ? (why === 'expired' ? t.limitExpired : t.limitWaiting)(toolName(service, name)) : t.limitUnreadable[service] ?? '') + '</p></div>'
   }).join('')
   return '<section class="card limits-card"><h2>' + t.limitsTitle + (overview.limitsAt ? '<small>' + ago(overview.limitsAt) + '</small>' : '') + '</h2>' + rows + '</section>'
 }

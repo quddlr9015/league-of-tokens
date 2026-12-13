@@ -754,6 +754,15 @@ fn account_folders(prefix: &str) -> Vec<PathBuf> {
     found
 }
 
+/// Claude Code's config folders that only a shell alias may name, so its sign-in is looked for in them too.
+pub fn claude_folders() -> Vec<PathBuf> {
+    let config_home = env("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
+    let mut folders = vec![home().join(".claude"), config_home.join("claude")];
+    folders.extend(account_folders(".claude-"));
+    folders.retain(|folder| folder.is_dir());
+    folders
+}
+
 /// The folders added in Settings, which the app passes to the scan in LOT_EXTRA_FOLDERS, joined as PATH is.
 fn added_folders() -> Vec<PathBuf> {
     let list = std::env::var_os("LOT_EXTRA_FOLDERS").unwrap_or_default();
