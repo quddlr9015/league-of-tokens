@@ -37,3 +37,8 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 # A program's memory as Activity Monitor counts it (resources::footprint).
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSAccessibilityProtocols", "NSAttributedString", "NSButton", "NSColor", "NSFont", "NSGraphics", "NSImage", "NSResponder", "NSStatusBarButton", "NSStatusItem", "NSStringDrawing", "NSView"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSData", "NSDictionary", "NSGeometry", "NSString"] }
+png = "0.18"

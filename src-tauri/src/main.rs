@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod api;
 mod limits;
+#[cfg(target_os = "macos")]
+mod macos_tray;
 mod resources;
 mod store;
 mod texts;
@@ -155,143 +157,13 @@ pub struct TrayLook {
     pub app_icon: bool,
 }
 
-/// The services' logos, at twice their size in points for high-DPI screens: 12, 14 and 18 points.
-fn tray_logo(service: &str, color: bool, size: &str) -> &'static [u8] {
-    macro_rules! logos {
-        ($($service:literal),*) => {
-            match (service, color, size) {
-                $(
-                    ($service, true, "small") => include_bytes!(concat!("../../app/tray/", $service, "-color-24.png")),
-                    ($service, true, "large") => include_bytes!(concat!("../../app/tray/", $service, "-color-36.png")),
-                    ($service, true, _) => include_bytes!(concat!("../../app/tray/", $service, "-color-28.png")),
-                    ($service, false, "small") => include_bytes!(concat!("../../app/tray/", $service, "-mono-24.png")),
-                    ($service, false, "large") => include_bytes!(concat!("../../app/tray/", $service, "-mono-36.png")),
-                    ($service, false, _) => include_bytes!(concat!("../../app/tray/", $service, "-mono-28.png")),
-                )*
-                _ => &[],
-            }
-        };
-    }
-    logos!("claude", "codex", "antigravity")
-}
-
-const WARN_RED: [u8; 3] = [0xFF, 0x45, 0x3A];
-/// Tauri hands the tray a picture at one pixel per point, and the menu bar fits it to 22 points high: a picture 44 pixels
-/// high is drawn at half size, so a logo of 2n pixels drawn in its middle shows n points high and stays sharp.
-const TRAY_PIXELS: u32 = 44;
-/// A usage bar beside a logo: its width, height and the gap before it, in pixels at twice the points.
-const BAR_WIDTH: u32 = 44;
-const BAR_HEIGHT: u32 = 8;
-const BAR_GAP: u32 = 6;
-
-/// A subscription's menu bar picture and whether macOS should tint it to the menu bar (a template). A one-colour logo is
-/// a black template; red past the warning, as a template cannot be red. With a bar, the bar is drawn beside the logo:
-/// a grey track and a fill as long as the limit is used, in the template's black, or blue (red past the warning) in colour.
-fn tray_picture(item: &TrayLimit, look: &TrayLook) -> Option<(tauri::image::Image<'static>, bool)> {
-    let logo = tauri::image::Image::from_bytes(tray_logo(&item.service, look.color, &look.size)).ok()?;
-    let (width, height) = (logo.width(), logo.height());
-    let mut pixels = logo.rgba().to_vec();
-    // OpenAI's logo is black in colour too, so it is always a template unless red.
-    let black_logo = !look.color || item.service == "codex";
-    if item.hot {
-        for pixel in pixels.chunks_exact_mut(4) {
-            pixel[..3].copy_from_slice(&WARN_RED);
-        }
-    }
-    let template = black_logo && !item.hot && !(look.bar && look.color);
-    let canvas_width = width + if look.bar { BAR_GAP + BAR_WIDTH } else { 0 };
-    let logo_top = (TRAY_PIXELS - height.min(TRAY_PIXELS)) / 2;
-    let mut canvas = vec![0u8; (canvas_width * TRAY_PIXELS * 4) as usize];
-    for row in 0..height.min(TRAY_PIXELS) {
-        let from = (row * width * 4) as usize;
-        let to = ((row + logo_top) * canvas_width * 4) as usize;
-        canvas[to..to + (width * 4) as usize].copy_from_slice(&pixels[from..from + (width * 4) as usize]);
-    }
-    if !look.bar {
-        return Some((tauri::image::Image::new_owned(canvas, canvas_width, TRAY_PIXELS), template));
-    }
-    let filled = ((item.used.clamp(0.0, 100.0) / 100.0) * BAR_WIDTH as f64).round() as u32;
-    let fill_color: [u8; 4] = match (template, item.hot) {
-        (true, _) => [0, 0, 0, 255],
-        (false, true) => [WARN_RED[0], WARN_RED[1], WARN_RED[2], 255],
-        (false, false) => [0x5B, 0x8D, 0xEF, 255],
-    };
-    let top = (TRAY_PIXELS - BAR_HEIGHT) / 2;
-    for row in top..top + BAR_HEIGHT {
-        for column in 0..BAR_WIDTH {
-            // Rounded ends: the corner pixels stay clear.
-            let edge = column.min(BAR_WIDTH - 1 - column);
-            let corner = (row == top || row == top + BAR_HEIGHT - 1) && edge == 0;
-            if corner {
-                continue;
-            }
-            let at = ((row * canvas_width + width + BAR_GAP + column) * 4) as usize;
-            let color = if column < filled { fill_color } else { [128, 128, 128, 110] };
-            canvas[at..at + 4].copy_from_slice(&color);
-        }
-    }
-    Some((tauri::image::Image::new_owned(canvas, canvas_width, TRAY_PIXELS), template))
-}
-
-/// Shows or hides a menu bar item without taking it out. Folding it to zero width instead leaves a gap, as the menu bar
-/// still spaces the empty item. Showing an item, even one already shown, places it anew: where macOS remembered it,
-/// else leftmost (set_tray_status shows only the leftmost of the app's items again). So visibility is only set when it
-/// changes.
-#[cfg(target_os = "macos")]
-fn fold_tray_item(tray: &tauri::tray::TrayIcon, shown: bool) {
-    let _ = tray.with_inner_tray_icon(move |inner| {
-        if let Some(item) = inner.ns_status_item() {
-            if item.isVisible() != shown {
-                item.setVisible(shown);
-            }
-        }
-    });
-}
-#[cfg(not(target_os = "macos"))]
-fn fold_tray_item(tray: &tauri::tray::TrayIcon, shown: bool) {
-    let _ = tray.set_visible(shown);
-}
-
-/// The worker's status becomes the menu bar text (macOS), the tray tooltip, and the first tray menu line (Linux).
-/// On macOS the subscriptions show in places made left of the app's item at start (create_tray), their pictures redrawn
-/// for each status (tray_picture). The shown subscriptions take the rightmost places, in order, and the places left of
-/// them are hidden (fold_tray_item): a place shown again is then the leftmost of the app's items, which is where macOS
-/// puts an item it has no remembered place for. The app's item is never hidden: without its monster it shows the last
-/// subscription.
+/// Updates the menu bar item on macOS and the tray summary on Linux.
 pub fn set_tray_status(app: &AppHandle, text: &str, limits: &[TrayLimit], look: &TrayLook, tooltip: &str) {
     let Some(tray) = app.tray_by_id("main") else { return };
-    if cfg!(target_os = "macos") {
-        let mut shown: Vec<&TrayLimit> = limits.iter().filter(|item| item.shown).collect();
-        // The app's own monster follows the logos' look: in colour, or a one-colour template macOS tints. It can be left
-        // out while subscriptions show (each of them opens the window too); the app's item then shows the last one.
-        let last = if look.app_icon { None } else { shown.pop() };
-        let picture = match last {
-            Some(item) => tray_picture(item, look),
-            None => {
-                let monster = if look.color { &include_bytes!("../../app/tray@2x.png")[..] } else { &include_bytes!("../../app/tray-mono@2x.png")[..] };
-                tauri::image::Image::from_bytes(monster).ok().map(|picture| (picture, !look.color))
-            }
-        };
-        if let Some((picture, template)) = picture {
-            let _ = if template { tray.set_icon_templated(Some(picture)) } else { tray.set_icon(Some(picture)) };
-        }
-        let words: Vec<&str> = last.and_then(|item| item.title.as_deref()).into_iter().chain(Some(text)).filter(|word| !word.is_empty()).collect();
-        let _ = tray.set_title((!words.is_empty()).then(|| format!(" {}", words.join(" "))));
-        let first_shown = limits::SERVICES.len() - shown.len();
-        for place in (0..limits::SERVICES.len()).rev() {
-            let Some(tray_item) = app.tray_by_id(&format!("limit-{place}")) else { continue };
-            let Some(item) = place.checked_sub(first_shown).and_then(|index| shown.get(index)) else {
-                fold_tray_item(&tray_item, false);
-                continue;
-            };
-            if let Some((picture, template)) = tray_picture(item, look) {
-                let _ = if template { tray_item.set_icon_templated(Some(picture)) } else { tray_item.set_icon(Some(picture)) };
-            }
-            let _ = tray_item.set_title(item.title.as_ref().map(|title| format!(" {title}")));
-            fold_tray_item(&tray_item, true);
-            let _ = tray_item.set_tooltip(Some(tooltip));
-        }
-    }
+    #[cfg(target_os = "macos")]
+    macos_tray::update(&tray, text, limits, look, tooltip);
+    #[cfg(not(target_os = "macos"))]
+    let _ = look;
     let _ = tray.set_tooltip(Some(tooltip));
     if cfg!(target_os = "linux") {
         let shown = limits.iter().filter(|item| item.shown).filter_map(|item| Some(format!("{} {}", limits::name(&item.service), item.title.as_ref()?)));
@@ -388,8 +260,6 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     // The app's monster in colour, at twice the menu bar's size for high-DPI screens; on macOS set_tray_status switches
     // it to the one-colour template when the logos are one colour.
     let icon = tauri::image::Image::from_bytes(include_bytes!("../../app/tray@2x.png"))?;
-    // macOS remembers where each menu bar item was by its name; the app's items take new names, so places remembered
-    // in the wrong order (1.9.2 hid and showed them by subscription) are not used again.
     TrayIconBuilder::with_id("main")
         .autosave_name("token-monster-slot-main")
         .icon(icon)
@@ -404,23 +274,6 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
-    // On macOS the subscriptions' limits have places of their own left of the app's item, made together now so they sit
-    // side by side, and hidden while they have nothing to show (set_tray_status). macOS puts a new item leftmost, so the
-    // last place is made first and the first place ends up leftmost.
-    if cfg!(target_os = "macos") {
-        for (place, service) in limits::SERVICES.iter().enumerate().rev() {
-            // Its picture comes with the first status (set_tray_status).
-            TrayIconBuilder::with_id(format!("limit-{place}"))
-                .autosave_name(format!("token-monster-slot-{place}"))
-                .icon(tauri::image::Image::from_bytes(tray_logo(service, false, "medium"))?)
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
-                        toggle_popup(tray.app_handle(), Some(rect));
-                    }
-                })
-                .build(app)?;
-        }
-    }
     Ok(())
 }
 
