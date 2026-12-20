@@ -115,6 +115,7 @@ const loading = new Set()
 
 const ICONS = {
   flame: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 2c1 5-2 6-1 9 2-1 3-3 3-5 4 3 6 7 5 11a8.3 8.3 0 0 1-16-1c-.4-3.3 1.2-6.1 4-9 0 2 .4 3 1.3 4C9 7 12 5 13 2Zm0 11c-.3 2-3.5 3-3.5 5a2.6 2.6 0 0 0 5.2 0c0-1.7-1.2-2.6-1.7-5Z"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   sliders: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
   menubar: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>',
   palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>',
@@ -618,6 +619,18 @@ function limitsCard(overview) {
   return '<section class="card limits-card"><h2>' + t.limitsTitle + (overview.limitsAt ? '<small>' + ago(overview.limitsAt) + '</small>' : '') + '</h2>' + rows + '</section>'
 }
 
+/** How much of what the models read today came from the cache, under today's figure in every skin; nothing on a day without any. */
+function cacheLine(overview) {
+  const cache = overview.todayCache
+  if (!cache) return ''
+  // Cut, not rounded, so 100% only shows when everything came from the cache.
+  const share = (Math.floor((cache.read / cache.prompt) * 1000) / 10).toFixed(1)
+  // Ocean's card is narrow and leaves the unit out of its other figures too.
+  const amount = whale() ? tokens(cache.read) : t.tokensUnit(tokens(cache.read))
+  return '<div class="cache-note" title="' + esc(t.cacheNote) + '">' + icon('layers', 15) + '<span>' + t.cacheHit + ' <b class="num">' +
+    share + '%</b> · <span class="num">' + esc(amount) + '</span></span></div>'
+}
+
 /**
  * Today, as the panel opens on: your profile, today's usage as one big figure with this week's beside it, then your
  * subscriptions' limits. The rest of the usage (periods, the 30 days, models) is on the Activity tab (activityTab).
@@ -629,7 +642,7 @@ function todayTab(overview) {
     '<div class="today-side"><small>' + t.thisWeek + '</small><span class="num">' + t.tokensUnit(tokens(overview.week.tokens)) + '</span><span class="num muted">' + esc(t.costWorth(money(overview.week.cost))) + '</span></div></section>'
   // The whale skins show today as the sea your creature swims in.
   if (whale()) return (overview.account ? '' : signInCard(overview)) + seaToday(overview)
-  const top = monster() ? monsterToday(overview, hero) : hero + streakCard(overview)
+  const top = monster() ? monsterToday(overview, hero) : hero.replace(/<\/section>$/, cacheLine(overview) + '</section>') + streakCard(overview)
   if (!overview.account) return signInCard(overview) + top + limitsCard(overview) + machineCard() + tierCard(overview)
   const error = state.seasonError ? notice(t.boardFailed, state.seasonError, 'error') : ''
   return profileHeader(overview) + error + top + limitsCard(overview) + machineCard()
@@ -766,7 +779,7 @@ function monsterLaugh() {
 /** Monster's today: the room with your partner, then today's card with the tummy in it. */
 function monsterToday(overview, hero) {
   const { stage, belly } = monsterStage(overview)
-  return stage + hero.replace(/<\/section>$/, belly + monsterStreak(overview.activity) + '</section>')
+  return stage + hero.replace(/<\/section>$/, belly + monsterStreak(overview.activity) + cacheLine(overview) + '</section>')
 }
 
 /** Show the partner in its room and compare today's tokens with the average of prior active days. */
@@ -832,7 +845,7 @@ function seaToday(overview) {
     ? '<div class="sea-next"><small>' + t.seaNext + '</small><span><img src="' + picture(level) + '" alt="">→<img src="' + picture(level + 1) + '" alt=""></span>' + (goal ? '<small>' + goal + '</small>' : '') + '</div>'
     : '<div class="sea-next"><small>' + t.seaTop + '</small></div>'
   const meal = '<section class="sea-card sea-meal"><div><small>' + t.seaEaten + '</small><span class="num big">' + tokens(overview.today.tokens) + '</span>' +
-    '<small class="num">' + money(overview.today.cost) + ' · ' + t.thisWeek + ' ' + tokens(overview.week.tokens) + '</small></div>' + change + '</section>'
+    '<small class="num">' + money(overview.today.cost) + ' · ' + t.thisWeek + ' ' + tokens(overview.week.tokens) + '</small>' + cacheLine(overview) + '</div>' + change + '</section>'
   const now = Date.now()
   const lowest = breath[0]
   const tanks = breath.length ? '<section class="sea-card"><h3>' + t.seaBreathTitle + '</h3>' + breath.map(({ service, top }) => {

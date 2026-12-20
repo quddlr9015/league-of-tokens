@@ -81,6 +81,12 @@ html[data-skin] .progress-track i { background: var(--accent) !important; }
 html[data-skin="pace"] .today-hero > small, html[data-skin="pace"] .today-side small { text-transform: uppercase; letter-spacing: 0.06em; }
 html[data-skin="pace"] .today-hero .big { font-size: 56px; }
 
+/* What came from the cache today, under today's figure (every skin). */
+.cache-note { display: flex; align-items: center; gap: 4px; grid-column: 1 / -1; margin-top: 6px; color: var(--fg-2); font-size: 12px; line-height: 1.4; }
+.cache-note svg { flex: none; color: var(--accent-text); }
+.cache-note b { color: var(--fg); font-weight: 700; }
+html[data-skin="monster"] .cache-note { margin-top: 3px; }
+
 /* The streak: the count, the best, and this week day by day. */
 .streak-card { display: flex; flex-direction: column; gap: 10px; }
 .streak-head { display: flex; align-items: center; gap: 10px; }

@@ -778,6 +778,7 @@ impl Worker {
             "pendingFiles": state.scan.as_ref().map(|result| result.pending_files).unwrap_or(0),
             "error": state.error,
             "today": totals(ranges[0]),
+            "todayCache": state.scan.as_ref().and_then(|result| result.days.get(&today_day)).map(|data| cache_of(&data.usage)),
             "week": totals(ranges[1]),
             "month": totals(ranges[2]),
             "last30": totals(ranges[3]),
@@ -1449,6 +1450,14 @@ fn time_left(texts: &Texts, ms: i64) -> String {
     }
 }
 
+/// What the models read from the cache out of all they read (new input, cache reads and cache writes; not the output),
+/// or null when nothing came from the cache.
+fn cache_of(rows: &[UsageRow]) -> Value {
+    let read: i64 = rows.iter().map(|row| row.cache_read).sum();
+    let prompt: i64 = rows.iter().map(|row| row.total_tokens() - row.output).sum();
+    if read > 0 { json!({ "read": read, "prompt": prompt }) } else { Value::Null }
+}
+
 /** A day counts as active when it has any tokens. */
 const ACTIVE_TOKENS: i64 = 1;
 /** A week of this many tokens is a big week. */
@@ -1523,5 +1532,18 @@ mod tests {
         assert_eq!(commits_to_send(&commits, true, true), ["8802dfa10e606ae8"]);
         assert!(commits_to_send(&commits, false, true).is_empty());
         assert!(commits_to_send(&commits, true, false).is_empty());
+    }
+
+    #[test]
+    fn counts_the_cached_share_of_what_the_models_read() {
+        let row = |input, cache_read, cache_write_5m, cache_write_1h, output| UsageRow {
+            provider: "claude".into(), model: "claude-opus-5-5".into(), bucket: 0, input, cache_read, cache_write_5m, cache_write_1h, output,
+        };
+        // Output is not read, so it stays out; writes were read in full the first time.
+        let rows = [row(10, 60, 5, 5, 1000), row(20, 100, 0, 0, 7)];
+        assert_eq!(cache_of(&rows), json!({ "read": 160, "prompt": 200 }));
+        // Nothing from the cache (or no usage at all) shows no line.
+        assert_eq!(cache_of(&[row(10, 0, 5, 0, 3)]), Value::Null);
+        assert_eq!(cache_of(&[]), Value::Null);
     }
 }
