@@ -103,6 +103,9 @@ const state = {
   actionError: null,
   /** Why the folder last picked in Settings was not added, or null. */
   folderError: null,
+  /** The report for someone whose usage does not show, once asked for: { text } or { error }; and that it was just copied. */
+  report: null,
+  reportCopied: false,
   /** In the desktop app: the downloaded update, { version, required }, or null. */
   appUpdate: null
 }
@@ -133,6 +136,8 @@ const ICONS = {
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  pulse: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
   github: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -1589,7 +1594,18 @@ function foldersGroup(overview) {
   const error = state.folderError ? '<div class="small error-text">' + esc(state.folderError) + '</div>' : ''
   return groupTitle(t.groupFolders) + '<section class="stack"><div class="muted small">' + t.foldersDetail + '</div>' + tools + waiting +
     '<div class="buttons"><button class="button" data-action="folder-add">' + icon('plus', 14) + t.folderAdd + '</button></div>' + error +
-    '<div class="muted small">' + t.folderHint + '</div></section>'
+    '<div class="muted small">' + t.folderHint + '</div></section>' + reportGroup()
+}
+
+/** The report to pass on when usage does not show: a button that makes it, then what it says and a button to copy it. */
+function reportGroup() {
+  const report = state.report
+  const button = (action, name, label, primary) => '<button class="button' + (primary ? '' : ' ghost') + '" data-action="' + action + '"' + (report?.loading ? ' disabled' : '') + '>' + icon(name, 14) + label + '</button>'
+  return groupTitle(t.reportTitle) + '<section class="stack"><div class="muted small">' + t.reportDetail + '</div>' +
+    (report?.text ? '<pre class="report">' + esc(report.text) + '</pre>' : '') +
+    (report?.error ? '<div class="small error-text">' + esc(report.error) + '</div>' : '') +
+    '<div class="buttons">' + (report?.text ? button('report-copy', state.reportCopied ? 'check' : 'copy', state.reportCopied ? t.reportCopied : t.reportCopy, true)
+      : button('report-make', 'pulse', report?.loading ? t.reportMaking : t.reportMake, true)) + '</div></section>'
 }
 
 /**
@@ -2361,19 +2377,45 @@ async function leaveLeague() {
   }
 }
 
-/** Copies the invite link; where the clipboard is not offered, it is copied from a field made for that. */
-async function copyInvite() {
-  const link = INVITE_ORIGIN + shownCode(currentLeague())
+/** Makes the report and shows it, to be read before it is copied. */
+async function makeReport() {
+  state.report = { loading: true }
+  render()
   try {
-    await navigator.clipboard.writeText(link)
+    state.report = await orca.plugin.request('diagnostics.get')
+  } catch (failure) {
+    state.report = { error: failureText(failure) }
+  }
+  render()
+}
+
+/** Copied in the press itself: the Mac's web view refuses the clipboard once a press has been waited on. */
+async function copyReport() {
+  await copyText(state.report.text)
+  state.reportCopied = true
+  render()
+  setTimeout(() => {
+    state.reportCopied = false
+    render()
+  }, 3000)
+}
+
+/** Copies text; where the clipboard is not offered, it is copied from a field made for that. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
   } catch {
     const field = document.createElement('textarea')
-    field.value = link
+    field.value = text
     document.body.append(field)
     field.select()
     document.execCommand('copy')
     field.remove()
   }
+}
+
+async function copyInvite() {
+  await copyText(INVITE_ORIGIN + shownCode(currentLeague()))
   state.inviteCopied = true
   render()
   setTimeout(() => {
@@ -2579,6 +2621,8 @@ const ACTIONS = {
   },
   'league-dialog': (mode) => openLeagueDialog(mode),
   'league-copy': () => copyInvite(),
+  'report-make': () => makeReport(),
+  'report-copy': () => copyReport(),
   'league-leave': () => { state.confirmingLeave = true; render() },
   'league-leave-cancel': () => { state.confirmingLeave = false; render() },
   'league-leave-confirm': () => leaveLeague(),

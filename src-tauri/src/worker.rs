@@ -68,6 +68,8 @@ const LEAGUE_REFUSALS: [&str; 6] = ["no_league", "league_full", "too_many_league
 const LOG_PLACES: [&str; 5] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME"];
 /// Started with this argument, the app scans once, prints the result as JSON and exits (see scan_in_child).
 pub const SCAN_ARGUMENT: &str = "--scan";
+/// Prints what the log folders hold (scan::diagnose) instead of opening the app.
+pub const DIAGNOSE_ARGUMENT: &str = "--diagnose";
 
 /// A sign-in waiting for its code to be entered in the browser; id tells a newer one from an abandoned one.
 #[derive(Clone)]
@@ -277,9 +279,14 @@ pub fn scan_and_print() -> i32 {
 /// read (hundreds of thousands of rows) in memory; a process that ends gives all of it back to the system, where the
 /// app's own process would keep hundreds of megabytes between scans.
 fn scan_in_child(log_places: &BTreeMap<String, String>, added_folders: &[PathBuf]) -> Result<ScanResult, String> {
+    serde_json::from_slice(&run_in_child(SCAN_ARGUMENT, log_places, added_folders)?).map_err(|failure| failure.to_string())
+}
+
+/// What this same program prints when started with argument, which sees the log folders as a scan does.
+fn run_in_child(argument: &str, log_places: &BTreeMap<String, String>, added_folders: &[PathBuf]) -> Result<Vec<u8>, String> {
     let program = std::env::current_exe().map_err(|failure| failure.to_string())?;
     let mut child = std::process::Command::new(program);
-    child.arg(SCAN_ARGUMENT).envs(log_places).stdin(std::process::Stdio::null());
+    child.arg(argument).envs(log_places).stdin(std::process::Stdio::null());
     if let Ok(list) = std::env::join_paths(added_folders) {
         child.env("LOT_EXTRA_FOLDERS", list);
     }
@@ -294,7 +301,15 @@ fn scan_in_child(log_places: &BTreeMap<String, String>, added_folders: &[PathBuf
         let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if reason.is_empty() { format!("The scan stopped ({}).", output.status) } else { reason });
     }
-    serde_json::from_slice(&output.stdout).map_err(|failure| failure.to_string())
+    Ok(output.stdout)
+}
+
+/// A failure's words without the home folder, whose name is often the person's.
+fn without_home(text: &str) -> String {
+    match dirs::home_dir().map(|home| home.to_string_lossy().into_owned()).filter(|home| home.len() > 1) {
+        Some(home) => text.replace(&home, "~").replace(&home.replace('\\', "\\\\"), "~"),
+        None => text.to_string(),
+    }
 }
 
 impl Worker {
@@ -806,6 +821,33 @@ impl Worker {
             "limitsOn": self.limits_on(),
             "menuBar": self.menu_bar(),
         })
+    }
+
+    /// The report someone copies in Settings when their usage does not show. It says what was found and what failed,
+    /// never a sign-in, a name, a folder of theirs, an amount or a word of a conversation. Nothing is sent.
+    fn diagnostics(&self) -> String {
+        let log_places = self.log_places.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let folders = run_in_child(DIAGNOSE_ARGUMENT, &log_places, &self.added_folders()).map(|output| String::from_utf8_lossy(&output).trim().to_string());
+        let limits_on = self.limits_on();
+        let state = self.lock();
+        let since = local_day(now_ms() - 29 * DAY_MS);
+        let days_of = |provider: &str| state.scan.iter().flat_map(|result| result.days.iter()).filter(|(day, data)| **day >= since && data.usage.iter().any(|row| row.provider == provider)).count();
+        let limit_of = |service: &str| match state.limits.iter().find(|limits| limits["service"] == service) {
+            Some(limits) if limits["expired"] == true => "sign-in ran out".to_string(),
+            Some(_) => "shown".to_string(),
+            None => state.limit_notes.iter().find(|note| note.split('-').next() == Some(service)).map(|note| note.to_string()).unwrap_or_else(|| "not signed in".into()),
+        };
+        let scanned = state.scanned_at.map(|at| format!("{} min ago", (now_ms() - at).max(0) / 60_000)).unwrap_or_else(|| "never".into());
+        let mut lines = vec![
+            "Token Monster report".to_string(),
+            format!("app {}, {} {}", self.app.package_info().version, sysinfo::System::long_os_version().unwrap_or_else(|| std::env::consts::OS.into()), std::env::consts::ARCH),
+            format!("last scan: {scanned}, scanning now: {}, logs left: {}", state.scanning, state.scan.as_ref().map(|result| result.pending_files).unwrap_or(0)),
+            format!("error: {}", state.error.as_deref().map(without_home).unwrap_or_else(|| "none".into())),
+            format!("days with usage in the last 30: Claude {}, Codex {}", days_of("claude"), days_of("codex")),
+            if limits_on { format!("limits: Claude {}, Codex {}", limit_of("claude"), limit_of("codex")) } else { "limits: turned off".into() },
+        ];
+        lines.push(folders.unwrap_or_else(|failure| format!("folders: {}", without_home(&failure))));
+        lines.join("\n")
     }
 
     /// The menu bar (macOS): each shown service's most used limit, with the time to its reset, by the service's logo;
@@ -1353,6 +1395,7 @@ impl Worker {
                 self.sync_in_background();
                 Ok(self.publish())
             }
+            "diagnostics.get" => Ok(json!({ "text": self.diagnostics() })),
             "folders.remove" => {
                 let mut added = self.added_folders();
                 added.retain(|folder| folder.to_string_lossy() != text("path"));

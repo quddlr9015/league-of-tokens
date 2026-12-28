@@ -753,12 +753,35 @@ fn app_data_dir() -> PathBuf {
     }
 }
 
+/// Claude's desktop app's data folders: <app data>/Claude, and on Windows also where the system moves it for the app
+/// installed as a package (MSIX): AppData\Local\Packages\Claude_<publisher>\LocalCache\Roaming\Claude. Only the app
+/// itself sees that one at the first path.
+fn claude_app_dirs() -> Vec<PathBuf> {
+    let mut found = vec![app_data_dir().join("Claude")];
+    if cfg!(windows) {
+        let local = env("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Local"));
+        found.extend(packaged_claude_dirs(&local.join("Packages")));
+    }
+    found
+}
+
+fn packaged_claude_dirs(packages: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = entry_names(packages)
+        .into_iter()
+        .filter(|name| name.starts_with("Claude_"))
+        .map(|name| packages.join(name).join("LocalCache").join("Roaming").join("Claude"))
+        .filter(|folder| folder.is_dir())
+        .collect();
+    found.sort();
+    found
+}
+
 /// Claude's Cowork runs Claude Code inside a virtual machine and keeps each session's logs, in Claude Code's
 /// format, under <Claude app data>/local-agent-mode-sessions/<account>/<organization>/<session>/.claude/projects.
 /// The session folder also holds audit.jsonl, a second copy of the same replies, so only the projects folder is read.
-fn cowork_project_dirs() -> Vec<PathBuf> {
+fn cowork_project_dirs(sessions: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for account in subfolders(&app_data_dir().join("Claude").join("local-agent-mode-sessions")) {
+    for account in subfolders(sessions) {
         for organization in subfolders(&account) {
             found.extend(subfolders(&organization).into_iter().map(|session| session.join(".claude").join("projects")));
         }
@@ -841,14 +864,14 @@ fn log_folders(added: &[PathBuf]) -> Vec<LogFolder> {
     let mut folders: Vec<LogFolder> =
         homes.into_iter().map(|(tool, folder, source)| LogFolder { tool, roots: tool_roots(tool, &folder), shown: folder, source }).collect();
     // Cowork keeps one projects folder per session, listed as one folder.
-    let cowork = LogFolder {
+    let cowork = claude_app_dirs().into_iter().map(|app| app.join("local-agent-mode-sessions")).map(|sessions| LogFolder {
         tool: "claude",
-        shown: app_data_dir().join("Claude").join("local-agent-mode-sessions"),
         source: "cowork",
-        roots: cowork_project_dirs(),
-    };
+        roots: cowork_project_dirs(&sessions),
+        shown: sessions,
+    });
     let first_codex = folders.iter().position(|folder| folder.tool == "codex").unwrap_or(folders.len());
-    folders.insert(first_codex, cowork);
+    folders.splice(first_codex..first_codex, cowork);
     for folder in added {
         if let Some(tool) = folder_tool(folder) {
             folders.push(LogFolder { tool, roots: tool_roots(tool, folder), shown: folder.clone(), source: "added" });
@@ -875,6 +898,55 @@ pub fn shown(folder: &Path) -> String {
         Ok(rest) if !rest.as_os_str().is_empty() => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
         _ => folder.display().to_string(),
     }
+}
+
+/// How many of a folder's newest logs diagnose reads through.
+const DIAGNOSED_LOGS: usize = 5;
+
+/// What someone whose usage does not show can send: for each folder logs are read from, how many logs it has and
+/// whether usage is found in the newest; and which of the Claude desktop app's folders are here. It names no folder
+/// but the usual ones and holds no text of a log, so it can be passed on as it is.
+pub fn diagnose() -> Vec<String> {
+    let now = now_ms();
+    let recent = now - (WINDOW_DAYS + 1) * DAY_MS;
+    let yes = |known: bool| if known { "yes" } else { "no" };
+    let set = |name: &str| yes(env(name).is_some());
+    let mut lines = vec![format!("CLAUDE_CONFIG_DIR set: {}, CODEX_HOME set: {}", set("CLAUDE_CONFIG_DIR"), set("CODEX_HOME"))];
+    lines.push(format!("~/.claude: {}, ~/.claude/projects: {}", yes(home().join(".claude").is_dir()), yes(home().join(".claude").join("projects").is_dir())));
+    for folder in log_folders(&added_folders()) {
+        let mut logs = Vec::new();
+        for root in &folder.roots {
+            jsonl_files(root, 0, folder.tool, &mut logs);
+        }
+        logs.sort_by_key(|log| std::cmp::Reverse(log.modified));
+        let newest = logs.first().map(|log| format!("{} days ago", (now - log.modified).max(0) / DAY_MS)).unwrap_or_else(|| "none".into());
+        let read: Vec<&LogFile> = logs.iter().take(DIAGNOSED_LOGS).collect();
+        let with_usage = read.iter().filter(|log| !read_log(folder.tool, &log.path, 0, None).rows.is_empty()).count();
+        let mut line = format!("{} ({}): {} logs, {} in 40 days, newest {newest}, usage in {with_usage} of the newest {}",
+            folder.tool, folder.source, logs.len(), logs.iter().filter(|log| log.modified >= recent).count(), read.len());
+        let started_by: BTreeSet<String> = read.iter().filter_map(|log| entrypoint(&log.path)).collect();
+        if !started_by.is_empty() {
+            line += &format!(", started by {}", started_by.into_iter().collect::<Vec<_>>().join(" "));
+        }
+        lines.push(line);
+    }
+    for (index, app) in claude_app_dirs().iter().enumerate() {
+        let sessions: Vec<PathBuf> = subfolders(&app.join("local-agent-mode-sessions")).iter().flat_map(|account| subfolders(account)).flat_map(|organization| subfolders(&organization))
+            .filter(|session| session.file_name().is_some_and(|name| name.to_string_lossy().starts_with("local_"))).collect();
+        let code: usize = subfolders(&app.join("claude-code-sessions")).iter().flat_map(|account| subfolders(account))
+            .map(|organization| entry_names(&organization).iter().filter(|name| name.starts_with("local_")).count()).sum();
+        lines.push(format!("Claude app{}: {}, Cowork sessions {} ({} with logs), Code sessions {code}", if index == 0 { "" } else { " (Windows package)" }, yes(app.is_dir()),
+            sessions.len(), sessions.iter().filter(|session| session.join(".claude").join("projects").is_dir()).count()));
+    }
+    lines
+}
+
+/// What started the conversation in a Claude Code log ("cli", "claude-desktop"), from its first lines.
+fn entrypoint(path: &str) -> Option<String> {
+    use std::io::BufRead;
+    static ENTRYPOINT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""entrypoint":"([a-z0-9_-]{1,30})""#).unwrap());
+    let lines = io::BufReader::new(File::open(path).ok()?).lines().take(20).map_while(Result::ok);
+    lines.into_iter().find_map(|line| ENTRYPOINT.captures(&line).map(|found| found[1].to_string()))
 }
 
 fn run(command: &str, args: &[String]) -> String {
@@ -1273,6 +1345,31 @@ mod tests {
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         folder
+    }
+
+    #[test]
+    fn cowork_logs_of_the_packaged_windows_app_are_found() {
+        let packages = folder("packages");
+        let app = packages.join("Claude_pzs8sxrjxfjjc").join("LocalCache").join("Roaming").join("Claude");
+        let projects = app.join("local-agent-mode-sessions").join("account").join("organization").join("local_1").join(".claude").join("projects");
+        fs::create_dir_all(&projects).unwrap();
+        fs::create_dir_all(packages.join("Other_1").join("LocalCache").join("Roaming").join("Claude")).unwrap();
+        fs::create_dir_all(packages.join("Claude_empty")).unwrap();
+        assert_eq!(packaged_claude_dirs(&packages), vec![app.clone()]);
+        assert_eq!(cowork_project_dirs(&app.join("local-agent-mode-sessions")), vec![projects]);
+        fs::remove_dir_all(&packages).unwrap();
+    }
+
+    #[test]
+    fn a_log_says_what_started_it_only_in_plain_words() {
+        let base = folder("entrypoint");
+        let log = |name: &str, text: &str| {
+            fs::write(base.join(name), text).unwrap();
+            entrypoint(&base.join(name).to_string_lossy())
+        };
+        assert_eq!(log("a", "{\"type\":\"mode\"}\n{\"entrypoint\":\"claude-desktop\"}\n"), Some("claude-desktop".into()));
+        assert_eq!(log("b", "{\"entrypoint\":\"/Users/someone/secret\"}\n"), None);
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

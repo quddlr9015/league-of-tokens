@@ -539,6 +539,7 @@ img.avatar { object-fit: cover; background: var(--card); }
 .setting { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .folder-tool { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-weight: 700; font-size: 13px; }
 .folder-row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font: 11.5px/1.55 var(--orca-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .folder-row .title .path { font-family: var(--orca-font-mono); font-size: 12.5px; }
 .folder-tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--muted-fg); background: var(--muted); vertical-align: 1px; }
 .setting + .setting { padding-top: 12px; border-top: 1px solid var(--edge); }

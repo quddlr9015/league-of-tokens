@@ -227,6 +227,12 @@ const en = {
   folderWaiting: 'Reading…',
   folderMissing: 'No logs to read here',
   folderNone: 'No folder found',
+  reportTitle: 'Usage not showing?',
+  reportDetail: 'Shows what the app found on this computer: versions, how many logs, and errors. It holds no conversations, project names, usage amounts or sign-in keys, and nothing is sent. Paste it where you contact us.',
+  reportMake: 'Make report',
+  reportCopy: 'Copy',
+  reportMaking: 'Making…',
+  reportCopied: 'Copied',
   folderErrors: {
     not_log_folder: 'That folder has no Claude Code (projects) or Codex (sessions) logs.',
     folder_known: 'Those logs are read already.'
@@ -603,6 +609,12 @@ const ko = {
   folderWaiting: '읽는 중…',
   folderMissing: '읽을 기록이 없어요',
   folderNone: '찾은 폴더가 없어요',
+  reportTitle: '사용량이 안 보이나요?',
+  reportDetail: '앱이 이 컴퓨터에서 찾은 것(버전, 기록 개수, 오류)을 보여 줘요. 대화 내용, 프로젝트 이름, 사용량, 로그인 키는 담지 않고 자동으로 보내지도 않아요. 복사한 뒤 문의하는 곳에 붙여 넣어 주세요.',
+  reportMake: '진단 정보 만들기',
+  reportCopy: '복사하기',
+  reportMaking: '만드는 중…',
+  reportCopied: '복사했어요',
   folderErrors: {
     not_log_folder: '이 폴더에는 Claude Code(projects)나 Codex(sessions) 기록이 없어요.',
     folder_known: '이미 읽고 있는 기록이에요.'
@@ -939,6 +951,12 @@ const ja = {
   folderWaiting: '読み込み中…',
   folderMissing: '読める記録がありません',
   folderNone: 'フォルダーが見つかりません',
+  reportTitle: '使用量が表示されませんか？',
+  reportDetail: 'このコンピューターで見つかったもの（バージョン、記録の数、エラー）を表示します。会話、プロジェクト名、使用量、サインイン情報は含まれず、自動で送信もされません。お問い合わせ先に貼り付けてください。',
+  reportMake: '診断情報を作成',
+  reportCopy: 'コピー',
+  reportMaking: '作成中…',
+  reportCopied: 'コピーしました',
   folderErrors: {
     not_log_folder: 'このフォルダーには Claude Code（projects）や Codex（sessions）の記録がありません。',
     folder_known: 'この記録はすでに読んでいます。'
@@ -1315,6 +1333,12 @@ const zhHans = {
   folderWaiting: '读取中…',
   folderMissing: '这里没有可读取的记录',
   folderNone: '没有找到文件夹',
+  reportTitle: '看不到使用量？',
+  reportDetail: '显示应用在这台电脑上找到的信息（版本、记录数量、错误）。不含对话、项目名称、使用量或登录信息，也不会自动发送。请粘贴到您联系我们的地方。',
+  reportMake: '生成诊断信息',
+  reportCopy: '复制',
+  reportMaking: '生成中…',
+  reportCopied: '已复制',
   folderErrors: {
     not_log_folder: '这个文件夹里没有 Claude Code（projects）或 Codex（sessions）的记录。',
     folder_known: '这些记录已经在读取了。'
@@ -1690,6 +1714,12 @@ const zhHant = {
   folderWaiting: '讀取中…',
   folderMissing: '這裡沒有可讀取的記錄',
   folderNone: '沒有找到資料夾',
+  reportTitle: '看不到使用量？',
+  reportDetail: '顯示應用程式在這台電腦上找到的資訊（版本、記錄數量、錯誤）。不含對話、專案名稱、使用量或登入資訊，也不會自動傳送。請貼到您聯絡我們的地方。',
+  reportMake: '產生診斷資訊',
+  reportCopy: '複製',
+  reportMaking: '產生中…',
+  reportCopied: '已複製',
   folderErrors: {
     not_log_folder: '這個資料夾裡沒有 Claude Code（projects）或 Codex（sessions）的記錄。',
     folder_known: '這些記錄已經在讀取了。'
@@ -2049,6 +2079,12 @@ const es = {
   folderWaiting: 'Leyendo…',
   folderMissing: 'No hay registros que leer aquí',
   folderNone: 'No se encontró ninguna carpeta',
+  reportTitle: '¿No aparece tu uso?',
+  reportDetail: 'Muestra lo que la app encontró en este equipo: versiones, número de registros y errores. No incluye conversaciones, nombres de proyectos, cantidades de uso ni inicios de sesión, y no se envía nada. Pégalo donde nos contactes.',
+  reportMake: 'Crear informe',
+  reportCopy: 'Copiar',
+  reportMaking: 'Creando…',
+  reportCopied: 'Copiado',
   folderErrors: {
     not_log_folder: 'Esa carpeta no tiene registros de Claude Code (projects) ni de Codex (sessions).',
     folder_known: 'Esos registros ya se leen.'
@@ -2425,6 +2461,12 @@ const fr = {
   folderWaiting: 'Lecture…',
   folderMissing: 'Aucun journal à lire ici',
   folderNone: 'Aucun dossier trouvé',
+  reportTitle: 'Votre usage n\'apparaît pas ?',
+  reportDetail: 'Montre ce que l\'app a trouvé sur cet ordinateur : versions, nombre de journaux et erreurs. Ni conversations, ni noms de projets, ni quantités, ni identifiants, et rien n\'est envoyé. Collez-le là où vous nous contactez.',
+  reportMake: 'Créer le rapport',
+  reportCopy: 'Copier',
+  reportMaking: 'Création…',
+  reportCopied: 'Copié',
   folderErrors: {
     not_log_folder: 'Ce dossier ne contient pas de journaux Claude Code (projects) ni Codex (sessions).',
     folder_known: 'Ces journaux sont déjà lus.'
@@ -2801,6 +2843,12 @@ const de = {
   folderWaiting: 'Wird gelesen…',
   folderMissing: 'Hier gibt es keine Logs',
   folderNone: 'Kein Ordner gefunden',
+  reportTitle: 'Deine Nutzung fehlt?',
+  reportDetail: 'Zeigt, was die App auf diesem Computer gefunden hat: Versionen, Anzahl der Logs und Fehler. Ohne Gespräche, Projektnamen, Nutzungsmengen oder Anmeldedaten; es wird nichts gesendet. Füge es dort ein, wo du uns kontaktierst.',
+  reportMake: 'Bericht erstellen',
+  reportCopy: 'Kopieren',
+  reportMaking: 'Wird erstellt…',
+  reportCopied: 'Kopiert',
   folderErrors: {
     not_log_folder: 'Dieser Ordner enthält keine Logs von Claude Code (projects) oder Codex (sessions).',
     folder_known: 'Diese Logs werden schon gelesen.'

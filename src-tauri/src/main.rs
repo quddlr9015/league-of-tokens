@@ -547,6 +547,10 @@ fn restore_app_name() {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some(worker::DIAGNOSE_ARGUMENT) {
+        println!("{}", lot_engine::scan::diagnose().join("\n"));
+        std::process::exit(0);
+    }
     if std::env::args().nth(1).as_deref() == Some(worker::SCAN_ARGUMENT) {
         std::process::exit(worker::scan_and_print());
     }
